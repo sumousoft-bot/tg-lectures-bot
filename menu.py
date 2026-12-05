@@ -7,7 +7,8 @@ All content is described in catalog.json:
   colleges:  [{name, years: [{name, specializations: [{name, levels:
              [{name, semesters: [{name, subjects: [ids]}]}]}]}]}]
 
-Any node may carry "soon": true. It is shown with "قريباً" and cannot be opened.
+Branches with no content (no subject with a file below them) are hidden from students, so the
+menu only shows what exists. A node marked "soon": true is hidden even if it has content.
 A subject id can be listed under many semesters, levels and specializations, and
 its lectures are stored once.
 
@@ -202,6 +203,19 @@ def choice_entries(group, path):
     return entries
 
 
+def has_content(cat, node, depth):
+    """True if the node (at menu depth 0..4, 5 = semester) has at least one subject with files below it."""
+    if node.get("soon"):
+        return False
+    if depth == SUBJECTS_DEPTH - 1:  # semester
+        return any(lectures_of(cat, s) or section_entries(cat, s, [])
+                   for s in node.get("subjects", []) if s in cat.get("subjects", {}))
+    return any(has_content(cat, ch, depth + 1) for ch in node.get(CHILD[depth], []))
+
+
+CHILD = ["years", "specializations", "levels", "semesters"]
+
+
 def is_open(cat, indices):
     """True if every step on the path exists and none of them is marked soon."""
     node = cat
@@ -245,12 +259,9 @@ def build_view(cat, indices):
         items = node.get(KEYS[n], []) if node else []
         if not items:
             return empty
-        entries = []
-        for i, it in enumerate(items):
-            if it.get("soon"):
-                entries.append((f"{it['name']} · {SOON}", None))
-            else:
-                entries.append((it["name"], indices + [i]))
+        entries = [(it["name"], indices + [i]) for i, it in enumerate(items) if has_content(cat, it, n)]
+        if not entries:
+            return empty
         return {"kind": "menu", "path": indices, "entries": entries, "back": back}
     sids = _subject_ids(cat, indices)
     if n == SUBJECTS_DEPTH:
@@ -261,8 +272,8 @@ def build_view(cat, indices):
             name = cat["subjects"][s]["name"]
             if lectures_of(cat, s) or section_entries(cat, s, []):
                 entries.append((name, indices + [i]))
-            else:  # no lectures uploaded yet: visible, not clickable
-                entries.append((f"{name} · {SOON}", None))
+        if not entries:
+            return empty
         return {"kind": "subjects", "path": indices, "entries": entries, "back": back}
     si = indices[SUBJECTS_DEPTH]
     if si < 0 or si >= len(sids):

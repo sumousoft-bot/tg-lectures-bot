@@ -10,6 +10,7 @@ Students pick college, year, specialization, level, semester, subject and get th
 - `sup.py`, `lectures_store.py` lecture upload and management by supervisors, stored as Telegram file_ids.
 - `backup.py` nightly copy of the data files to a private repo.
 - `add_lecture.py` adds a lecture to the base catalog from a PDF on a PC.
+- `add_set.py` adds a whole subject (lectures, summaries, extras) from a folder of PDFs and creates any missing college/year/specialization/level/semester. `check_catalog.py` checks the catalog is tidy.
 - `test_bot.py` offline tests: `python3 test_bot.py`.
 
 ## Environment (set in the host, never in code)

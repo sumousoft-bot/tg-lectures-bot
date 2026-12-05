@@ -76,12 +76,18 @@ class MenuTests(unittest.TestCase):
             self.assertEqual([l for l, _ in v["entries"]], titles)
             self.assertEqual(v["back"], path[:-1])
 
-    def test_soon_entries_shown_not_clickable(self):
+    def test_empty_branches_are_hidden(self):
         v = menu.build_view(sample(), [0, 0, 0])
-        self.assertEqual([l for l, _ in v["entries"]], ["المستوى الأول", "المستوى الثاني · قريباً"])
-        self.assertIsNone(v["entries"][1][1])
+        self.assertEqual([l for l, _ in v["entries"]], ["المستوى الأول"])
         v = menu.build_view(sample(), [0, 0, 0, 0])
-        self.assertEqual(v["entries"][1], ("الفصل الثاني · قريباً", None))
+        self.assertEqual([l for l, _ in v["entries"]], ["الفصل الأول"])
+
+    def test_branch_without_files_is_hidden_until_content_arrives(self):
+        c = sample()
+        c["lectures"] = {}
+        self.assertEqual(menu.build_view(c, [])["kind"], "empty")
+        c["lectures"] = {"b": [{"no": 1, "title": "t", "by": "ع", "file": "x"}]}
+        self.assertEqual([l for l, _ in menu.build_view(c, [0, 0, 0, 0, 0])["entries"]], ["الفيزياء"])
 
     def test_soon_path_is_empty(self):
         self.assertEqual(menu.build_view(sample(), [0, 0, 0, 1])["kind"], "empty")
@@ -90,7 +96,7 @@ class MenuTests(unittest.TestCase):
     def test_subjects_and_back(self):
         v = menu.build_view(sample(), FIRST_SEM)
         self.assertEqual(v["kind"], "subjects")
-        self.assertEqual([l for l, _ in v["entries"]], ["تفاضل وتكامل", "الفيزياء · قريباً"])
+        self.assertEqual([l for l, _ in v["entries"]], ["تفاضل وتكامل"])
         self.assertEqual(v["back"], [0, 0, 0, 0])
 
     def test_lectures_sorted_number_then_type(self):
@@ -694,6 +700,22 @@ class AddLectureTests(unittest.TestCase):
             self.assertTrue((d / lec["file"]).is_file())
             self.assertIn("حضوري", lec["file"])
 
+
+
+class AddSetTests(unittest.TestCase):
+    def test_parse_and_check(self):
+        import tempfile, shutil, add_set, check_catalog
+        d = Path(tempfile.mkdtemp())
+        names = ["محاضرة 1 - أ - أمن سيبراني - 05-12-2026-ab12cd34.pdf", "ملخص محاضرة 1 - أ - أمن سيبراني.pdf",
+                 "مراجعة عامة - ب.pdf", "نموذج امتحان - ج.pdf"]
+        for n in names:
+            (d / n).write_bytes(b"%PDF-1.4")
+        lec, summ, extras = add_set.parse(d)
+        self.assertEqual((lec[1][0], summ[1][0]), ("أ", "أ"))
+        self.assertEqual([(k, t) for k, t, _ in extras], [("extra", "مراجعة عامة - ب"), ("exam", "نموذج امتحان - ج")])
+        shutil.rmtree(d)
+        errs, _ = check_catalog.check(sample(), d)
+        self.assertTrue(any("missing file" in e for e in errs))
 
 if __name__ == "__main__":
     unittest.main()
