@@ -48,7 +48,7 @@ class NamingTests(unittest.TestCase):
 
     def test_filename(self):
         self.assertEqual(menu.lecture_filename(self.LEC),
-                         "1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf")
+                         "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf")
 
     def test_label(self):
         self.assertEqual(menu.lecture_label(self.LEC), "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير")
@@ -149,8 +149,19 @@ class RealCatalogTests(unittest.TestCase):
             for lec in lecs:
                 self.assertTrue((HERE / lec["file"]).is_file(), lec["file"])
 
-    def test_welcome_credit(self):
-        self.assertIn("إعداد عبد الله مبارك", bot.CONFIG["welcome"])
+    def test_welcome_general_and_linked(self):
+        w = bot.welcome_html()
+        self.assertIn('<a href="https://t.me/a3bm_11">عبد الله مبارك</a>', w)
+        self.assertIn("إعداد <a", w)
+        for bad in ("كلية العلوم التطبيقية", "الأمن السيبراني", "للتواصل", "إعداد:", "إعداد،"):
+            self.assertNotIn(bad, w)
+
+    def test_profile_texts_general(self):
+        import profile_setup as ps
+        for txt in (ps.NAME, ps.SHORT, ps.description()):
+            for bad in ("كلية العلوم التطبيقية", "الأمن السيبراني", "للتواصل", "إعداد:", "إعداد،"):
+                self.assertNotIn(bad, txt)
+        self.assertTrue(ps.description().endswith("إعداد عبد الله مبارك https://t.me/a3bm_11"))
 
 
 class OwnerTests(unittest.TestCase):

@@ -54,8 +54,8 @@ def lecture_label(lec):
 
 def lecture_filename(lec):
     """File name the student receives:
-    "1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
-    parts = [lecture_number_type(lec), lec.get("title", "")]
+    "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
+    parts = ["المحاضرة " + lecture_number_type(lec), lec.get("title", "")]
     if lec.get("doctor"):
         parts.append(lec["doctor"])
     if lec.get("by"):

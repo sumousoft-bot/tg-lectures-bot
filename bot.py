@@ -7,11 +7,13 @@ Run on a PC (polling):   python bot.py
 Needs BOT_TOKEN in the environment (never in code, never in chat).
 Optional env: ADMIN_ID (owner's Telegram user id), OWNER_LINK (owner's Telegram link).
 """
+import html
 import json
 import logging
 import os
 from pathlib import Path
 
+from telegram.constants import ParseMode
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
@@ -123,15 +125,23 @@ def resume_label(cat, path):
     return " › ".join(names[-3:])
 
 
+def welcome_html():
+    """Welcome text as HTML. The owner's name is a link to his Telegram account."""
+    name = html.escape(CONFIG.get("owner_name", "عبد الله مبارك"))
+    url = owner_url()
+    link = f'<a href="{html.escape(url, quote=True)}">{name}</a>' if url else name
+    return html.escape(CONFIG["welcome"]).replace("{owner}", link)
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     cat = catalog()
     view = menu.build_view(cat, [])
-    text = CONFIG["welcome"]
+    text = welcome_html()
     if view["kind"] != "empty":
-        text += "\n\n" + view_text(cat, view)
+        text += "\n\n" + html.escape(view_text(cat, view))
     last = last_path(cat, update.effective_user.id)
     resume = resume_label(cat, last) if last else None
-    await update.message.reply_text(text, reply_markup=keyboard(view, resume=resume))
+    await update.message.reply_text(text, reply_markup=keyboard(view, resume=resume), parse_mode=ParseMode.HTML)
 
 
 async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE):

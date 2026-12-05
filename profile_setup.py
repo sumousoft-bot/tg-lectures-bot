@@ -14,15 +14,14 @@ from telegram import BotCommand
 log = logging.getLogger("profile")
 
 NAME = "محاضرات جامعة تعز"
-SHORT = "ملخصات محاضرات جامعة تعز، كلية العلوم التطبيقية، مرتبة بالتخصص والمستوى والمادة."
+SHORT = "ملخصات محاضرات جامعة تعز، مرتبة بالكلية والتخصص والمستوى والمادة."
+OWNER_NAME = "عبد الله مبارك"
 DESCRIPTION = (
-    "🎓 جامعة تعز، كلية العلوم التطبيقية\n"
-    "🛡 الأمن السيبراني، 2026-2027، الفصل الأول\n\n"
-    "محاضرات مرتبة بالتخصص والمستوى والمادة.\n"
+    "🎓 محاضرات جامعة تعز\n\n"
+    "ملخصات محاضرات مرتبة بالكلية والعام الدراسي والتخصص والمستوى والفصل والمادة.\n"
     "اضغط ابدأ، اختر المادة، واستلم ملخص المحاضرة بصيغة PDF.\n\n"
-    "إعداد عبد الله مبارك"
+    "إعداد " + OWNER_NAME
 )
-
 
 def owner_url():
     """OWNER_LINK (env, else owner_link in config.json) as an https link ("@name", "t.me/name" or a full link)."""
@@ -44,7 +43,10 @@ def owner_url():
 
 def description():
     url = owner_url()
-    return DESCRIPTION + (f"\nللتواصل: {url}" if url else "")
+    # Telegram descriptions cannot hold named links, so the plain link goes next to the name
+    return DESCRIPTION + (f" {url}" if url else "")
+
+
 COMMANDS = [
     BotCommand("start", "القائمة الرئيسية للمحاضرات"),
     BotCommand("id", "اعرض رقمك في تليجرام"),
