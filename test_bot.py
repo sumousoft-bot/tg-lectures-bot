@@ -156,6 +156,13 @@ class RealCatalogTests(unittest.TestCase):
         for bad in ("كلية العلوم التطبيقية", "الأمن السيبراني", "للتواصل", "إعداد:", "إعداد،"):
             self.assertNotIn(bad, w)
 
+    def test_no_link_preview_and_plain_button(self):
+        self.assertTrue(bot.NO_PREVIEW.is_disabled)
+        kb = bot.keyboard(menu.build_view(menu.load(HERE / "catalog.json"), []))
+        owner = kb.inline_keyboard[-1][0]
+        self.assertEqual(owner.text, "👤 تواصل مع المعد")
+        self.assertEqual(owner.url, "https://t.me/a3bm_11")
+
     def test_profile_texts_general(self):
         import profile_setup as ps
         for txt in (ps.NAME, ps.SHORT, ps.description()):

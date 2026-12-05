@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 
 from telegram.constants import ParseMode
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
 
 import menu
@@ -27,6 +27,8 @@ CONFIG = json.loads((BASE / "config.json").read_text(encoding="utf-8"))
 TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "").rstrip("/")
 PORT = int(os.environ.get("PORT", "10000"))
+
+NO_PREVIEW = LinkPreviewOptions(is_disabled=True)  # no big profile card under messages with his link
 
 TITLES = {0: "اختر الكلية:", 1: "اختر العام الدراسي:", 2: "اختر التخصص:",
           3: "اختر المستوى:", 4: "اختر الفصل الدراسي:"}
@@ -100,7 +102,7 @@ def keyboard(view, resume=None):
                      InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([]))])
     url = owner_url()
     if url:
-        rows.append([InlineKeyboardButton("👤 تواصل مع المُعِدّ", url=url)])
+        rows.append([InlineKeyboardButton("👤 تواصل مع المعد", url=url)])
     return InlineKeyboardMarkup(rows)
 
 
@@ -141,7 +143,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         text += "\n\n" + html.escape(view_text(cat, view))
     last = last_path(cat, update.effective_user.id)
     resume = resume_label(cat, last) if last else None
-    await update.message.reply_text(text, reply_markup=keyboard(view, resume=resume), parse_mode=ParseMode.HTML)
+    await update.message.reply_text(text, reply_markup=keyboard(view, resume=resume), parse_mode=ParseMode.HTML,
+                                    link_preview_options=NO_PREVIEW)
 
 
 async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -184,7 +187,8 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     view = menu.build_view(cat, path)
     if path and view["kind"] != "empty":
         save_last(query.from_user.id, path)
-    await query.edit_message_text(view_text(cat, view), reply_markup=keyboard(view))
+    await query.edit_message_text(view_text(cat, view), reply_markup=keyboard(view),
+                                  link_preview_options=NO_PREVIEW)
 
 
 def main():
