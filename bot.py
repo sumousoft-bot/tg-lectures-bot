@@ -7,6 +7,7 @@ Run on a PC (polling):   python bot.py
 Needs BOT_TOKEN in the environment (never in code, never in chat).
 Optional env: ADMIN_ID (owner's Telegram user id), OWNER_LINK (owner's Telegram link).
 """
+import asyncio
 import html
 import json
 import logging
@@ -18,6 +19,8 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOpti
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
                           MessageHandler, filters)
 
+import admin
+import admin_store
 import feedback
 import menu
 from profile_setup import post_init, owner_url
@@ -139,8 +142,26 @@ def welcome_html():
     return html.escape(CONFIG["welcome"]).replace("{owner}", link)
 
 
+def admin_ctx(context):
+    return {"owner": owner_id(), "cat": catalog(), "data_path": DATA_DIR / "admin.json",
+            "data_dir": DATA_DIR, "bot_username": context.bot.username}
+
+
+async def admin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if is_owner(update):
+        await update.message.reply_text("لوحة التحكم", reply_markup=admin.home_markup())
+    elif admin_store.is_active(admin_store.load(DATA_DIR / "admin.json"), uid):
+        await update.message.reply_text("أهلا بك مشرفا. إضافة المحاضرات من هنا ستتوفر قريبا.")
+    # anyone else: silent
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("fb", None)
+    arg = context.args[0] if context.args else ""
+    if arg.startswith("inv_") and len(arg) < 40:
+        await admin.join_with_invite(update, context, arg[4:], admin_ctx(context))
+        return
     cat = catalog()
     view = menu.build_view(cat, [])
     text = welcome_html()
@@ -211,6 +232,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer(menu.SOON + " ⏳", show_alert=True)
         return
     await query.answer()
+    if data.startswith("a:"):
+        await admin.handle(update, context, admin_ctx(context))
+        return
     if data == "f":
         if not owner_id():
             await query.edit_message_text(feedback.NOT_READY)
@@ -247,13 +271,19 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                   link_preview_options=NO_PREVIEW)
 
 
+async def startup(app):
+    await post_init(app)
+    app.bot_data["backup_task"] = asyncio.create_task(admin.nightly_backup(app, DATA_DIR, owner_id()))
+
+
 def main():
     if not TOKEN:
         raise SystemExit("BOT_TOKEN is not set. Put it in the environment or a hosting secret, never in code.")
-    app = Application.builder().token(TOKEN).post_init(post_init).build()
+    app = Application.builder().token(TOKEN).post_init(startup).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", my_id))
     app.add_handler(CommandHandler("stats", stats_cmd))
+    app.add_handler(CommandHandler("admin", admin_cmd, filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("feedback", feedback_cmd, filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(on_button))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, on_text))

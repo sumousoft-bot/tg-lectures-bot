@@ -204,6 +204,77 @@ class FeedbackTests(unittest.TestCase):
         self.assertNotIn("f", [b.callback_data for row in kb.inline_keyboard for b in row])
 
 
+class AdminTests(unittest.TestCase):
+    def test_invite_flow(self):
+        import admin_store as st
+        d = st.empty()
+        code = st.new_invite(d, ["0.0.0"], 1, now=1000)
+        self.assertIsNone(st.accept_invite(d, "bad", 7, "x", now=1001))
+        sup = st.accept_invite(d, code, 7, "Sup", now=1001)
+        self.assertEqual(sup["specs"], ["0.0.0"])
+        self.assertIsNone(st.accept_invite(d, code, 8, "y", now=1002))   # one use only
+        self.assertTrue(st.can(d, 7, "add", "0.0.0"))
+        self.assertFalse(st.can(d, 7, "add", "0.0.1"))                    # other specialization
+        self.assertFalse(st.can(d, 99, "add"))
+
+    def test_invite_expires_and_second_spec(self):
+        import admin_store as st
+        d = st.empty()
+        c = st.new_invite(d, ["0.0.0"], 1, now=1000)
+        self.assertIsNone(st.accept_invite(d, c, 7, "S", now=1000 + st.INVITE_TTL + 1))
+        c1 = st.new_invite(d, ["0.0.0"], 1, now=2000)
+        c2 = st.new_invite(d, ["0.0.1"], 1, now=2000)
+        st.accept_invite(d, c1, 7, "S", now=2001)
+        sup = st.accept_invite(d, c2, 7, "S", now=2002)
+        self.assertEqual(sup["specs"], ["0.0.0", "0.0.1"])                # several specs, one supervisor
+
+    def test_pause_perm_remove_audit(self):
+        import admin_store as st
+        d = st.empty()
+        st.accept_invite(d, st.new_invite(d, ["0.0.0"], 1), 7, "S")
+        st.set_paused(d, 7, True, 1)
+        self.assertFalse(st.can(d, 7, "add"))
+        st.set_paused(d, 7, False, 1)
+        self.assertFalse(st.toggle_perm(d, 7, "add", 1))
+        self.assertFalse(st.can(d, 7, "add"))
+        self.assertTrue(st.can(d, 7, "edit"))
+        self.assertTrue(st.remove(d, 7, 1))
+        self.assertFalse(st.is_active(d, 7))
+        self.assertGreaterEqual(len(d["audit"]), 5)
+        self.assertFalse(st.empty()["settings"]["review"])
+        self.assertTrue(st.toggle_review(d, 1))
+
+    def test_save_load_roundtrip(self):
+        import admin_store as st, tempfile
+        p = Path(tempfile.mkdtemp()) / "sub" / "admin.json"
+        d = st.empty(); st.accept_invite(d, st.new_invite(d, ["0.0.0"], 1), 7, "ع")
+        st.save(p, d)
+        self.assertEqual(st.load(p)["supervisors"]["7"]["name"], "ع")
+        self.assertEqual(st.load(p.parent / "none.json")["supervisors"], {})
+
+    def test_spec_list_and_markups(self):
+        import admin
+        cat = menu.load(HERE / "catalog.json")
+        specs = admin.spec_list(cat)
+        self.assertEqual(specs[0][0], "0.0.0")
+        self.assertTrue(admin.home_markup().inline_keyboard)
+        import admin_store as st
+        d = st.empty(); st.accept_invite(d, st.new_invite(d, ["0.0.0"], 1), 7, "S")
+        self.assertTrue(admin.sup_markup(d, "7").inline_keyboard)
+        for row in admin.sup_markup(d, "7").inline_keyboard + admin.home_markup().inline_keyboard:
+            for b in row:
+                self.assertLessEqual(len(b.callback_data.encode()), 64)
+
+    def test_backup_collect_and_no_token(self):
+        import backup, tempfile, os
+        d = Path(tempfile.mkdtemp())
+        self.assertEqual(backup.collect(d), {})
+        (d / "admin.json").write_text("{}")
+        self.assertEqual(list(backup.collect(d)), ["admin.json"])
+        os.environ.pop("BACKUP_TOKEN", None)
+        self.assertFalse(backup.run(d)[0])
+
+
 class OwnerTests(unittest.TestCase):
     class U:
         def __init__(self, uid):
