@@ -47,7 +47,7 @@ class NamingTests(unittest.TestCase):
                          "1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf")
 
     def test_label(self):
-        self.assertEqual(menu.lecture_label(self.LEC), "1 (أونلاين) - النهايات - د. اسكندر أمير")
+        self.assertEqual(menu.lecture_label(self.LEC), "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير")
 
     def test_inperson(self):
         self.assertIn("(حضوري)", menu.lecture_label({**self.LEC, "type": "inperson"}))
@@ -71,7 +71,7 @@ class MenuTests(unittest.TestCase):
     def test_lectures_sorted_number_then_type(self):
         v = menu.build_view(sample(), [0, 0, 0, 0])
         self.assertEqual([l for l, _ in v["entries"]],
-                         ["1 (أونلاين) - النهايات - د. س", "1 (حضوري) - النهايات - د. س", "10 (أونلاين) - التكامل - د. س"])
+                         ["المحاضرة 1 (أونلاين) - النهايات - د. س", "المحاضرة 1 (حضوري) - النهايات - د. س", "المحاضرة 10 (أونلاين) - التكامل - د. س"])
 
     def test_back_from_lectures_is_subject_list(self):
         v = menu.build_view(sample(), [0, 0, 0, 0])

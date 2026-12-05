@@ -38,8 +38,8 @@ def lecture_number_type(lec):
 
 
 def lecture_label(lec):
-    """Button text: number, type, title, doctor."""
-    parts = [lecture_number_type(lec), lec.get("title", "")]
+    """Button text: "المحاضرة" + number, type, title, doctor."""
+    parts = ["المحاضرة " + lecture_number_type(lec), lec.get("title", "")]
     if lec.get("doctor"):
         parts.append(lec["doctor"])
     return " - ".join(p for p in parts if p)
