@@ -1,53 +1,22 @@
-# بوت محاضرات جامعة تعز
+# Taiz University lectures bot (Telegram)
 
-بوت تليجرام للطلاب: القائمة تخصص ثم سنة دراسية ثم مستوى ثم مادة ثم محاضرة،
-والطالب يستلم ملف PDF. الكلية (جامعة تعز، كلية العلوم التطبيقية) ثابتة في
-`config.json`. أي مستوى فيه خيار واحد فقط يتخطاه البوت تلقائيا، فيصل الطالب
-حاليا من /start إلى المواد مباشرة.
+Students pick college, year, specialization, level, semester, subject and get the lecture PDF.
 
-## الملفات
+## Files
+- `bot.py` handlers, `menu.py` menu logic, `catalog.json` base content, `config.json` texts.
+- `profile_setup.py` sets the bot name, short and long description on start.
+- `feedback.py` notes/problems/suggestions forwarded to the owner (cooldown 60 s, 5 per hour).
+- `admin.py`, `admin_store.py` owner panel (`/admin`), supervisors, invites, audit log, settings.
+- `sup.py`, `lectures_store.py` lecture upload and management by supervisors, stored as Telegram file_ids.
+- `backup.py` nightly copy of the data files to a private repo.
+- `add_lecture.py` adds a lecture to the base catalog from a PDF on a PC.
+- `test_bot.py` offline tests: `python3 test_bot.py`.
 
-- `bot.py` البوت (python-telegram-bot 21.6).
-- `menu.py` منطق القوائم، بدون أي اعتماد على تليجرام.
-- `add_lecture.py` إضافة محاضرة إلى شجرة المحتوى.
-- `test_bot.py` اختبارات بدون توكن وبدون إنترنت: `python test_bot.py`.
-- `config.json` الجامعة والكلية والفصل ورسالة الترحيب ورقم الأدمن.
-- `render.yaml` نشر مجاني على Render.
-- `PLAN_AR.md` الخطة بالعربي، و`GUIDE_AR.md` خطوات BotFather والنشر.
+## Environment (set in the host, never in code)
+- `BOT_TOKEN` required.
+- `ADMIN_ID` the owner's Telegram user id.
+- `DATA_DIR` persistent folder (a volume), holds `admin.json`, `lectures_extra.json`, `last_choice.json`.
+- `BACKUP_TOKEN`, `BACKUP_REPO` for the nightly backup (token limited to the private backup repo).
+- `OWNER_LINK` optional, overrides the owner link in `config.json`.
 
-## شجرة المحتوى
-
-```
-content/<التخصص>/<السنة الدراسية>/<المستوى>/<المادة>/<المحاضرة>.pdf
-```
-
-مثال:
-
-```
-content/01 - الأمن السيبراني/01 - 2026-2027/01 - المستوى الأول/01 - تفاضل وتكامل - د. اسكندر أمير/المحاضرة 1 (أونلاين) - النهايات.pdf
-```
-
-- اسم المجلد يظهر كما هو للطالب، والبادئة الرقمية "01 - " للترتيب فقط وتخفى.
-- اسم ملف المحاضرة: "المحاضرة N (أونلاين)[ - عنوان قصير].pdf". كل ما بعد
-  " - إعداد" أو " - د." أو التاريخ لا يظهر في الزر.
-- المحاضرات تترتب طبيعيا: 1، 2، 10.
-
-## التشغيل على جهازك (polling)
-
-```
-pip install -r requirements.txt
-export BOT_TOKEN=التوكن   # أو ضعه في .env
-python bot.py
-```
-
-## التشغيل على Render (webhook)
-
-اربط المستودع كـ Blueprint، وأضف في Environment المتغير `BOT_TOKEN` وبعد أول
-نشر `WEBHOOK_URL` برابط الخدمة نفسه (مثل https://tg-lectures-bot.onrender.com)
-وأعد النشر. الخطة المجانية تنام بعد 15 دقيقة خمول، وأول رد بعدها يتأخر نحو دقيقة.
-
-## أوامر البوت
-
-- `/start` القائمة الرئيسية.
-- `/id` يعطيك رقمك في تليجرام (ضعه في `ADMIN_ID`).
-- `/stats` إحصائية المحتوى، للأدمن فقط.
+Supervisor ids and secrets are never stored in this repository.
