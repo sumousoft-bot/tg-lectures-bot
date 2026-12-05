@@ -31,6 +31,9 @@ KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "or
 KIND_ORDER = {"full": 0, "summary": 1, "original": 2}
 
 
+ENABLE_ORIGINAL = False   # the doctor's original file kind: hidden from upload and menu until switched on
+
+
 def kind_of(lec):
     k = lec.get("kind")
     return k if k in KINDS else "full"
@@ -113,7 +116,7 @@ def _subject_ids(cat, indices):
 
 
 def lectures_of(cat, subject_id):
-    lecs = list(cat.get("lectures", {}).get(subject_id, []))
+    lecs = [l for l in cat.get("lectures", {}).get(subject_id, []) if ENABLE_ORIGINAL or l.get("kind") != "original"]
     lecs.sort(key=lambda l: (l.get("no", 0), _TYPE_ORDER.get(l.get("type"), 0), KIND_ORDER[kind_of(l)]))
     return lecs
 

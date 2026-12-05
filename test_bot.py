@@ -497,6 +497,21 @@ class PermissionV2Tests(LectureFlowTests):
 
 
 class KindTests(LectureFlowTests):
+    def setUp(self):
+        import menu
+        super().setUp()
+        menu.ENABLE_ORIGINAL = True
+        self.addCleanup(setattr, menu, "ENABLE_ORIGINAL", False)
+
+    def test_original_hidden_by_default(self):
+        import menu
+        menu.ENABLE_ORIGINAL = False
+        cat = {"lectures": {"s": [{"no": 1, "type": "online", "title": "a"},
+                                  {"no": 1, "type": "online", "kind": "original", "title": "a"}]}}
+        self.assertEqual(len(menu.groups_of(cat, "s")[0]), 1)
+        menu.ENABLE_ORIGINAL = True
+        self.assertEqual(len(menu.groups_of(cat, "s")[0]), 2)
+
     def test_three_kinds_coexist_and_sort(self):
         import lectures_store as ls, menu
         for suffix in ("", ":summary", ":original"):
