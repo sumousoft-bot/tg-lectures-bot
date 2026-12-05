@@ -4,6 +4,8 @@ Runs from post_init. Only sets a field when it differs, to stay inside Telegram'
 rate limits. Never logs the token.
 """
 import logging
+import os
+import re
 
 from telegram import BotCommand
 
@@ -16,8 +18,25 @@ DESCRIPTION = (
     "🛡 الأمن السيبراني، 2026-2027، الفصل الأول\n\n"
     "محاضرات مرتبة بالتخصص والمستوى والمادة.\n"
     "اضغط ابدأ، اختر المادة، واستلم ملخص المحاضرة بصيغة PDF.\n\n"
-    "إعداد: عبدالله مبارك."
+    "إعداد عبد الله مبارك"
 )
+
+
+def owner_url():
+    """OWNER_LINK from the environment as an https link ("@name", "t.me/name" or a full link)."""
+    raw = (os.environ.get("OWNER_LINK") or "").strip()
+    if not raw:
+        return ""
+    if raw.startswith("@"):
+        raw = "https://t.me/" + raw[1:]
+    elif re.match(r"^(t\.me|telegram\.me)/", raw):
+        raw = "https://" + raw
+    return raw if raw.startswith("https://") else ""
+
+
+def description():
+    url = owner_url()
+    return DESCRIPTION + (f"\nللتواصل: {url}" if url else "")
 COMMANDS = [
     BotCommand("start", "القائمة الرئيسية للمحاضرات"),
     BotCommand("id", "اعرض رقمك في تليجرام"),
@@ -42,7 +61,7 @@ async def post_init(app):
         if cur.short_description != SHORT:
             await _safe("short", bot.set_my_short_description(SHORT, **kw))
         cur = await bot.get_my_description(**kw)
-        if cur.description != DESCRIPTION:
-            await _safe("description", bot.set_my_description(DESCRIPTION, **kw))
+        if cur.description != description():
+            await _safe("description", bot.set_my_description(description(), **kw))
         await _safe("commands", bot.set_my_commands(COMMANDS, **kw))
     log.info("profile set")

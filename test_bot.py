@@ -3,6 +3,9 @@
 Run: python test_bot.py
 """
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,116 +13,161 @@ from pathlib import Path
 import bot  # module import must not need a token
 import menu
 
-SPEC = "01 - الأمن السيبراني"
-YEAR = "01 - 2026-2027"
-LEVEL = "01 - المستوى الأول"
-SUBJ1 = "01 - تفاضل وتكامل - د. اسكندر أمير"
-SUBJ2 = "02 - الفيزياء - د. أحمد سعيد"
+HERE = Path(__file__).resolve().parent
 
 
-def make_tree(root, specs=(SPEC,)):
-    s1 = root / specs[0] / YEAR / LEVEL / SUBJ1
-    s1.mkdir(parents=True, exist_ok=True)
-    (s1 / "المحاضرة 1 (أونلاين) - النهايات - إعداد عبد الله مبارك - 05-12-2026.pdf").write_bytes(b"%PDF-1")
-    (s1 / "المحاضرة 10 (أونلاين) - التكامل.pdf").write_bytes(b"%PDF-10")
-    (s1 / "المحاضرة 2 (أونلاين).pdf").write_bytes(b"%PDF-2")
-    s2 = root / specs[0] / YEAR / LEVEL / SUBJ2
-    s2.mkdir(parents=True, exist_ok=True)
-    (s2 / "المحاضرة 1 (أونلاين).pdf").write_bytes(b"%PDF-f1")
-    for extra in specs[1:]:
-        (root / extra / YEAR / LEVEL / SUBJ1).mkdir(parents=True, exist_ok=True)
+def sample():
+    return {
+        "subjects": {"a": {"name": "تفاضل وتكامل"}, "b": {"name": "الفيزياء"}},
+        "lectures": {"a": [
+            {"no": 10, "type": "online", "title": "التكامل", "doctor": "د. س", "by": "ع", "file": "x"},
+            {"no": 1, "type": "inperson", "title": "النهايات", "doctor": "د. س", "by": "ع", "file": "y"},
+            {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. س", "by": "ع", "file": "z"},
+        ]},
+        "specializations": [
+            {"name": "الأمن السيبراني", "levels": [
+                {"name": "المستوى الأول", "semesters": [{"name": "الفصل الأول", "subjects": ["a", "b"]}]}]},
+        ],
+    }
 
 
-class LabelTests(unittest.TestCase):
-    def test_short_title_kept(self):
-        self.assertEqual(
-            menu.lecture_label("المحاضرة 1 (أونلاين) - النهايات - إعداد عبد الله مبارك - 05-12-2026"),
-            "المحاضرة 1 (أونلاين) - النهايات",
-        )
-
-    def test_number_only(self):
-        self.assertEqual(menu.lecture_label("المحاضرة 2 (أونلاين)"), "المحاضرة 2 (أونلاين)")
-
-    def test_display_name_strips_prefix(self):
-        self.assertEqual(menu.display_name(SPEC), "الأمن السيبراني")
-        self.assertEqual(menu.display_name("المستوى الأول"), "المستوى الأول")
+def two_specs():
+    c = sample()
+    c["specializations"].append({"name": "علوم الحاسوب", "levels": [
+        {"name": "المستوى الأول", "semesters": [{"name": "الفصل الأول", "subjects": ["a"]}]},
+        {"name": "المستوى الثاني", "semesters": [{"name": "الفصل الأول", "subjects": []}]}]})
+    return c
 
 
-class ViewTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name) / "content"
-        make_tree(self.root)
+class NamingTests(unittest.TestCase):
+    LEC = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "عبد الله مبارك"}
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    def test_filename(self):
+        self.assertEqual(menu.lecture_filename(self.LEC),
+                         "1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf")
 
-    def test_single_option_levels_auto_skipped(self):
-        # one spec, one year, one level: /start lands directly on the subjects
-        view = menu.build_view(self.root, [])
-        self.assertEqual(view["kind"], "menu")
-        self.assertEqual(view["path"], [0, 0, 0])
-        self.assertEqual([label for label, _ in view["entries"]],
-                         ["تفاضل وتكامل - د. اسكندر أمير", "الفيزياء - د. أحمد سعيد"])
-        self.assertIsNone(view["back"])  # no multi-option ancestor, no back button
+    def test_label(self):
+        self.assertEqual(menu.lecture_label(self.LEC), "1 (أونلاين) - النهايات - د. اسكندر أمير")
 
-    def test_files_listed_with_natural_sort_and_labels(self):
-        view = menu.build_view(self.root, [0, 0, 0, 0])
-        self.assertEqual(view["kind"], "files")
-        self.assertEqual([label for label, _ in view["entries"]],
-                         ["المحاضرة 1 (أونلاين) - النهايات",
-                          "المحاضرة 2 (أونلاين)",
-                          "المحاضرة 10 (أونلاين) - التكامل"])
-        self.assertEqual(view["back"], [0, 0, 0])  # back to the subjects list
+    def test_inperson(self):
+        self.assertIn("(حضوري)", menu.lecture_label({**self.LEC, "type": "inperson"}))
 
-    def test_file_resolves(self):
-        pdf = menu.resolve_file(self.root, [0, 0, 0, 0, 2])
-        self.assertIsNotNone(pdf)
-        self.assertEqual(pdf.name, "المحاضرة 10 (أونلاين) - التكامل.pdf")
-        self.assertIsNone(menu.resolve_file(self.root, [0, 0, 0, 0, 9]))
-        self.assertIsNone(menu.resolve_file(self.root, [0, 0]))
+    def test_bad_chars_removed(self):
+        self.assertNotIn("/", menu.lecture_filename({**self.LEC, "title": "أ/ب"}))
 
-    def test_back_with_two_specializations(self):
-        make_tree(self.root, specs=(SPEC, "02 - هندسة البرمجيات"))
-        view = menu.build_view(self.root, [])
-        self.assertEqual(view["path"], [])  # two specs: no auto-skip at root
-        subjects = menu.build_view(self.root, [0])
-        self.assertEqual(subjects["back"], [])  # back to the spec list
-        files = menu.build_view(self.root, [0, 0, 0, 0])
-        self.assertEqual(files["back"], [0, 0, 0])
-
-    def test_empty_tree(self):
-        empty = Path(self.tmp.name) / "empty"
-        empty.mkdir()
-        view = menu.build_view(empty, [])
-        self.assertEqual(view["kind"], "empty")
-
-    def test_callback_roundtrip_and_garbage(self):
-        for path in ([], [0], [1, 2, 3], [0, 0, 0, 1, 12]):
-            self.assertEqual(menu.decode(menu.encode(path)), path)
-        self.assertIsNone(menu.decode("x:1"))
-        self.assertIsNone(menu.decode("m:a/b"))
-        self.assertTrue(all(len(menu.encode(p)) <= 64 for p in ([], [3, 1, 2, 4, 15])))
-
-    def test_stats(self):
-        stats = menu.stats(self.root)
-        self.assertEqual(len(stats), 1)
-        self.assertEqual(stats[0]["subjects"], 2)
-        self.assertEqual(stats[0]["files"], 4)
+    def test_caption_has_details(self):
+        cap = menu.lecture_caption("تفاضل وتكامل", self.LEC)
+        for part in ("تفاضل وتكامل", "1 (أونلاين)", "النهايات", "د. اسكندر أمير", "عبد الله مبارك"):
+            self.assertIn(part, cap)
 
 
-class WiringTests(unittest.TestCase):
-    def test_application_builds_with_fake_token(self):
-        # Handlers register and the app builds offline; no network calls here.
-        from telegram.ext import Application
-        app = Application.builder().token("123456:fake-token-for-tests").build()
-        self.assertIsNotNone(app)
+class MenuTests(unittest.TestCase):
+    def test_single_options_skipped(self):
+        v = menu.build_view(sample(), [])
+        self.assertEqual(v["kind"], "subjects")
+        self.assertEqual(v["path"], [0, 0, 0])
+        self.assertIsNone(v["back"])
 
-    def test_config_loads(self):
-        cfg = json.loads((Path(bot.BASE) / "config.json").read_text(encoding="utf-8"))
-        for key in ("university", "faculty", "semester", "welcome"):
-            self.assertIn(key, cfg)
+    def test_lectures_sorted_number_then_type(self):
+        v = menu.build_view(sample(), [0, 0, 0, 0])
+        self.assertEqual([l for l, _ in v["entries"]],
+                         ["1 (أونلاين) - النهايات - د. س", "1 (حضوري) - النهايات - د. س", "10 (أونلاين) - التكامل - د. س"])
+
+    def test_back_from_lectures_is_subject_list(self):
+        v = menu.build_view(sample(), [0, 0, 0, 0])
+        self.assertEqual(v["back"], [0, 0, 0])
+
+    def test_two_specs_shows_choice_and_back(self):
+        c = two_specs()
+        self.assertEqual(menu.build_view(c, [])["kind"], "menu")
+        v = menu.build_view(c, [1])  # computer science has two levels
+        self.assertEqual(v["kind"], "menu")
+        self.assertEqual(v["back"], [])
+        v = menu.build_view(c, [0])  # cyber: single level and semester skip to subjects
+        self.assertEqual(v["path"], [0, 0, 0])
+        self.assertEqual(v["back"], [])
+
+    def test_shared_subject_one_set_of_files(self):
+        c = two_specs()
+        a = menu.build_view(c, [0, 0, 0, 0])["entries"]
+        b = menu.build_view(c, [1, 0, 0, 0])["entries"]
+        self.assertEqual([l for l, _ in a], [l for l, _ in b])
+
+    def test_resolve_lecture(self):
+        subject, lec = menu.resolve_lecture(sample(), [0, 0, 0, 0, 0])
+        self.assertEqual((subject, lec["file"]), ("تفاضل وتكامل", "z"))
+
+    def test_bad_paths(self):
+        c = sample()
+        for p in ([9], [0, 9], [0, 0, 0, 9], [0, 0, 0, 0, 9], [0, 0, 0, 5, 0]):
+            v = menu.build_view(c, p)
+            self.assertIn(v["kind"], ("empty", "menu", "subjects"))
+        self.assertIsNone(menu.resolve_lecture(c, [0, 0, 0, 5, 0]))
+
+    def test_empty_semester(self):
+        self.assertEqual(menu.build_view(two_specs(), [1, 1])["kind"], "empty")
+
+    def test_decode(self):
+        self.assertEqual(menu.decode(menu.encode([0, 1, 2])), [0, 1, 2])
+        self.assertIsNone(menu.decode("m:x"))
+
+    def test_callback_data_limit(self):
+        self.assertLessEqual(len(menu.encode([99, 99, 99, 99, 99]).encode()), 64)
+
+
+class RealCatalogTests(unittest.TestCase):
+    def test_shipped_files_exist(self):
+        cat = menu.load(HERE / "catalog.json")
+        for lecs in cat["lectures"].values():
+            for lec in lecs:
+                self.assertTrue((HERE / lec["file"]).is_file(), lec["file"])
+
+    def test_welcome_credit(self):
+        self.assertIn("إعداد عبد الله مبارك", bot.CONFIG["welcome"])
+
+
+class OwnerTests(unittest.TestCase):
+    class U:
+        def __init__(self, uid):
+            self.effective_user = type("X", (), {"id": uid})()
+
+    def test_owner_only(self):
+        os.environ["ADMIN_ID"] = "42"
+        self.assertTrue(bot.is_owner(self.U(42)))
+        self.assertFalse(bot.is_owner(self.U(7)))
+        os.environ["ADMIN_ID"] = "0"
+        self.assertFalse(bot.is_owner(self.U(0)))
+        self.assertFalse(bot.is_owner(self.U(7)))
+
+    def test_owner_link_forms(self):
+        from profile_setup import owner_url
+        for raw, want in (("@abc", "https://t.me/abc"), ("t.me/abc", "https://t.me/abc"),
+                          ("https://t.me/abc", "https://t.me/abc"), ("javascript:x", ""), ("", "")):
+            os.environ["OWNER_LINK"] = raw
+            self.assertEqual(owner_url(), want)
+        os.environ.pop("OWNER_LINK")
+
+
+class AddLectureTests(unittest.TestCase):
+    def test_add_and_share(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            for f in ("add_lecture.py", "menu.py"):
+                (d / f).write_text((HERE / f).read_text(encoding="utf-8"), encoding="utf-8")
+            pdf = d / "in.pdf"
+            pdf.write_bytes(b"%PDF-1")
+            run = lambda *a: subprocess.run([sys.executable, "add_lecture.py", *a], cwd=d, check=True,
+                                            capture_output=True, text=True, encoding="utf-8")
+            run("--spec", "س1", "--level", "م1", "--semester", "ف1", "--subject", "مادة",
+                "--no", "1", "--type", "inperson", "--title", "ع", "--doctor", "د. ك", "--pdf", str(pdf))
+            run("--spec", "س2", "--level", "م1", "--semester", "ف1", "--subject", "مادة")
+            cat = json.loads((d / "catalog.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(cat["subjects"]), 1)
+            self.assertEqual(len(cat["specializations"]), 2)
+            lec = cat["lectures"]["subj1"][0]
+            self.assertTrue((d / lec["file"]).is_file())
+            self.assertIn("حضوري", lec["file"])
 
 
 if __name__ == "__main__":
-    unittest.main(verbosity=2)
+    unittest.main()

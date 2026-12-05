@@ -1,141 +1,182 @@
 """Menu logic for the lectures bot. Pure functions, no telegram imports, so tests
 can run without a token or network.
 
-Content tree on disk:
-    content/<specialization>/<academic year>/<level>/<subject>/<lecture>.pdf
+All content is described in catalog.json:
+  subjects:        id -> {"name": ...}                       (one entry per subject)
+  lectures:        subject id -> [lecture, ...]              (files live once, here)
+  specializations: [{name, levels: [{name, semesters: [{name, subjects: [ids]}]}]}]
 
-Folder display names may carry a numeric prefix "NN - " that orders them and is
-hidden from students. The college (Taiz University, Faculty of Applied Sciences)
-is fixed in config.json, so the menu starts at the specialization.
+A subject id can be listed under many specializations, levels and semesters, and
+its lectures are stored once. The college is fixed in config.json.
+
+Menu path (list of indices): [specialization, level, semester, subject, lecture].
 """
+import json
 import re
 from pathlib import Path
 
-# Directory depths: 0=specialization, 1=academic year, 2=level, 3=subject.
-# Files (PDF lectures) live at depth 4, inside a subject folder.
-AUTO_SKIP_MAX_DEPTH = 3  # auto-skip spec/year/level listings that have exactly one entry
+AUTO_SKIP_MAX_DEPTH = 3  # spec/level/semester listings with one entry are skipped
 
-_PREFIX_RE = re.compile(r"^\d+\s*-\s*")
-_DATE_RE = re.compile(r"^\d{2}-\d{2}-\d{4}$")
-
-
-def natural_key(name):
-    """Sort key: digits compare as numbers, so 2 comes before 10. Applied to the
-    raw folder name so a numeric prefix ("01 - ", "02 - ") drives the order."""
-    return [(0, int(t)) if t.isdigit() else (1, t) for t in re.split(r"(\d+)", name)]
+TYPES = {"online": "أونلاين", "inperson": "حضوري"}
+_TYPE_ORDER = {"online": 0, "inperson": 1}
+_BAD_CHARS = re.compile(r'[\\/:*?"<>|\r\n]+')
 
 
-def display_name(dirname):
-    """Folder name without its ordering prefix: "01 - الأمن السيبراني" -> "الأمن السيبراني"."""
-    return _PREFIX_RE.sub("", dirname).strip()
+def load(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def clean_filename(name):
-    """Drops a leading upload counter ("1-") that web uploads add to file names."""
-    return re.sub(r"^\d+-(?=\S)", "", name)
+# ---- lecture naming -------------------------------------------------------
+
+def type_ar(lec):
+    return TYPES.get(lec.get("type"), TYPES["online"])
 
 
-def lecture_label(stem):
-    """Button label for a PDF file name (without .pdf).
-
-    "المحاضرة 1 (أونلاين) - النهايات - إعداد عبد الله مبارك - 05-12-2026"
-        -> "المحاضرة 1 (أونلاين) - النهايات"
-    Segments from "إعداد ..." or "د. ..." or a date onwards are dropped.
-    """
-    stem = clean_filename(stem)
-    parts = [p.strip() for p in stem.split(" - ")]
-    keep = []
-    for p in parts:
-        if keep and (p.startswith("إعداد") or p.startswith("د.") or p.startswith("د ") or _DATE_RE.match(p)):
-            break
-        keep.append(p)
-    return " - ".join(keep)
+def lecture_number_type(lec):
+    """"1 (أونلاين)" """
+    return f"{lec['no']} ({type_ar(lec)})"
 
 
-def _children_dirs(base):
-    if base is None or not base.is_dir():
+def lecture_label(lec):
+    """Button text: number, type, title, doctor."""
+    parts = [lecture_number_type(lec), lec.get("title", "")]
+    if lec.get("doctor"):
+        parts.append(lec["doctor"])
+    return " - ".join(p for p in parts if p)
+
+
+def lecture_filename(lec):
+    """File name the student receives:
+    "1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
+    parts = [lecture_number_type(lec), lec.get("title", "")]
+    if lec.get("doctor"):
+        parts.append(lec["doctor"])
+    if lec.get("by"):
+        parts.append("إعداد " + lec["by"])
+    name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
+    return name + ".pdf"
+
+
+def lecture_caption(subject_name, lec):
+    lines = [
+        f"📚 المادة: {subject_name}",
+        f"🔢 المحاضرة: {lecture_number_type(lec)}",
+    ]
+    if lec.get("title"):
+        lines.append(f"📝 العنوان: {lec['title']}")
+    if lec.get("doctor"):
+        lines.append(f"👨‍🏫 الدكتور: {lec['doctor']}")
+    if lec.get("by"):
+        lines.append(f"✍️ إعداد {lec['by']}")
+    return "\n".join(lines)
+
+
+# ---- tree access ----------------------------------------------------------
+
+def _specs(cat):
+    return cat.get("specializations", [])
+
+
+def _subject_ids(cat, indices):
+    """Subject ids under a [spec, level, semester] path, skipping unknown ids."""
+    node = _node(cat, indices[:3])
+    if node is None:
         return []
-    dirs = [p for p in base.iterdir() if p.is_dir() and not p.name.startswith(".")]
-    dirs.sort(key=lambda p: natural_key(p.name))
-    return dirs
+    return [s for s in node.get("subjects", []) if s in cat.get("subjects", {})]
 
 
-def _pdf_files(base):
-    if base is None or not base.is_dir():
-        return []
-    files = [p for p in base.iterdir() if p.is_file() and p.suffix.lower() == ".pdf"]
-    files.sort(key=lambda p: natural_key(lecture_label(p.stem)))
-    return files
+def lectures_of(cat, subject_id):
+    lecs = list(cat.get("lectures", {}).get(subject_id, []))
+    lecs.sort(key=lambda l: (l.get("no", 0), _TYPE_ORDER.get(l.get("type"), 0)))
+    return lecs
 
 
-def resolve_dir(root, indices):
-    """Walk an index path (each index into the sorted listing at that depth). None if invalid."""
-    base = Path(root)
-    for i in indices:
-        dirs = _children_dirs(base)
-        if not isinstance(i, int) or i < 0 or i >= len(dirs):
+def _node(cat, indices):
+    """The spec/level/semester dict at an index path of length 0..3 (None if invalid)."""
+    node = {"levels": _specs(cat)}
+    keys = ["levels", "levels", "semesters"]  # root.levels = specializations
+    for depth, i in enumerate(indices):
+        items = node.get(keys[depth], [])
+        if not isinstance(i, int) or i < 0 or i >= len(items):
             return None
-        base = dirs[i]
-    return base
+        node = items[i]
+    return node
 
 
-def resolve_file(root, indices):
-    """Index path of length 5: spec/year/level/subject/file. Returns the PDF Path or None."""
+def _entries_at(cat, indices):
+    """Folder-like entries (names) for a path of length 0..2."""
+    if len(indices) == 0:
+        return [s["name"] for s in _specs(cat)]
+    node = _node(cat, indices)
+    if node is None:
+        return None
+    key = "levels" if len(indices) == 1 else "semesters"
+    return [x["name"] for x in node.get(key, [])]
+
+
+def resolve_lecture(cat, indices):
+    """Index path of length 5 -> (subject_name, lecture dict) or None."""
     if len(indices) != 5:
         return None
-    base = resolve_dir(root, indices[:4])
-    files = _pdf_files(base)
-    i = indices[4]
-    if not isinstance(i, int) or i < 0 or i >= len(files):
+    sids = _subject_ids(cat, indices)
+    si, li = indices[3], indices[4]
+    if not isinstance(si, int) or si < 0 or si >= len(sids):
         return None
-    return files[i]
+    lecs = lectures_of(cat, sids[si])
+    if not isinstance(li, int) or li < 0 or li >= len(lecs):
+        return None
+    return cat["subjects"][sids[si]]["name"], lecs[li]
 
 
-def auto_skip(root, indices):
-    """Descend through single-option spec/year/level listings so students only
-    tap where there is a real choice. Subjects and files are always shown."""
+def auto_skip(cat, indices):
+    """Descend through single-option spec/level/semester listings."""
     indices = list(indices)
     while len(indices) < AUTO_SKIP_MAX_DEPTH:
-        base = resolve_dir(root, indices)
-        if base is None:
-            break
-        dirs = _children_dirs(base)
-        if len(dirs) == 1:
+        names = _entries_at(cat, indices)
+        if names is not None and len(names) == 1:
             indices.append(0)
         else:
             break
     return indices
 
 
-def back_path(root, indices):
-    """Nearest ancestor listing with at least two entries, else None (no back button)."""
+def back_path(cat, indices):
+    """Nearest ancestor page that is a real choice, or None on the landing page."""
     for k in range(len(indices) - 1, -1, -1):
-        prefix = indices[:k]
-        if len(_children_dirs(resolve_dir(root, prefix))) >= 2:
-            return prefix
+        q = auto_skip(cat, indices[:k])
+        if q != list(indices):
+            return q
     return None
 
 
-def build_view(root, indices):
-    """What to show for an index path.
-
-    Returns {"kind": "menu"|"files"|"empty", "path": resolved indices,
-             "entries": [(label, child_path)], "back": path or None}.
-    "menu" lists folders (spec/year/level/subject), "files" lists a subject's PDFs.
-    """
-    indices = auto_skip(root, indices)
-    base = resolve_dir(root, indices)
-    if base is None:
-        return {"kind": "empty", "path": indices, "entries": [], "back": back_path(root, indices)}
-    if len(indices) == 4:  # a subject was selected
-        files = _pdf_files(base)
-        entries = [(lecture_label(f.stem), indices + [i]) for i, f in enumerate(files)]
-        kind = "files" if files else "empty"
-        return {"kind": kind, "path": indices, "entries": entries, "back": indices[:3]}
-    dirs = _children_dirs(base)
-    entries = [(display_name(d.name), indices + [i]) for i, d in enumerate(dirs)]
-    kind = "menu" if dirs else "empty"
-    return {"kind": kind, "path": indices, "entries": entries, "back": back_path(root, indices)}
+def build_view(cat, indices):
+    """Returns {"kind": "menu"|"subjects"|"lectures"|"empty", "path", "entries", "back"}.
+    entries is a list of (label, child_path)."""
+    indices = auto_skip(cat, indices)
+    back = back_path(cat, indices)
+    n = len(indices)
+    if n < 3:
+        names = _entries_at(cat, indices)
+        if not names:
+            return {"kind": "empty", "path": indices, "entries": [], "back": back}
+        return {"kind": "menu", "path": indices,
+                "entries": [(nm, indices + [i]) for i, nm in enumerate(names)], "back": back}
+    if n == 3:
+        sids = _subject_ids(cat, indices)
+        if not sids:
+            return {"kind": "empty", "path": indices, "entries": [], "back": back}
+        return {"kind": "subjects", "path": indices,
+                "entries": [(cat["subjects"][s]["name"], indices + [i]) for i, s in enumerate(sids)],
+                "back": back}
+    sids = _subject_ids(cat, indices)
+    si = indices[3]
+    if n != 4 or si < 0 or si >= len(sids):
+        return {"kind": "empty", "path": indices, "entries": [], "back": back}
+    lecs = lectures_of(cat, sids[si])
+    if not lecs:
+        return {"kind": "empty", "path": indices, "entries": [], "back": back}
+    return {"kind": "lectures", "path": indices,
+            "entries": [(lecture_label(l), indices + [i]) for i, l in enumerate(lecs)], "back": back}
 
 
 def encode(path):
@@ -143,7 +184,6 @@ def encode(path):
 
 
 def decode(data):
-    """Parse callback data into an index path, or None if malformed."""
     if data == "m":
         return []
     if not data.startswith("m:"):
@@ -154,19 +194,14 @@ def decode(data):
         return None
 
 
-def stats(root):
-    """Per-specialization counts, for the admin /stats command."""
+def stats(cat):
     out = []
-    for spec in _children_dirs(Path(root)):
-        years = _children_dirs(spec)
-        levels = [lv for y in years for lv in _children_dirs(y)]
-        subjects = [s for lv in levels for s in _children_dirs(lv)]
-        files = [f for s in subjects for f in _pdf_files(s)]
-        out.append({
-            "spec": display_name(spec.name),
-            "years": len(years),
-            "levels": len(levels),
-            "subjects": len(subjects),
-            "files": len(files),
-        })
+    for spec in _specs(cat):
+        sids = set()
+        levels = spec.get("levels", [])
+        for lv in levels:
+            for sem in lv.get("semesters", []):
+                sids.update(s for s in sem.get("subjects", []) if s in cat.get("subjects", {}))
+        files = sum(len(cat.get("lectures", {}).get(s, [])) for s in sids)
+        out.append({"spec": spec["name"], "levels": len(levels), "subjects": len(sids), "files": files})
     return out
