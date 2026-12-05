@@ -56,7 +56,9 @@ def type_ar(lec):
 
 
 def lecture_number_type(lec):
-    """"1 (أونلاين)" """
+    """"1 (أونلاين)". Files with no type (older years) show only the number."""
+    if lec.get("type") not in TYPES:
+        return str(lec["no"])
     return f"{lec['no']} ({type_ar(lec)})"
 
 
