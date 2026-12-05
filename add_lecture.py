@@ -1,7 +1,8 @@
 """Add a specialization, a subject or a lecture to catalog.json.
 
 Add a lecture (creates the specialization/level/semester/subject if missing):
-    python add_lecture.py --spec "الأمن السيبراني" --level "المستوى الأول" \\
+    python add_lecture.py --college "كلية العلوم التطبيقية" --year "2026-2027" \\
+        --spec "الأمن السيبراني" --level "المستوى الأول" \\
         --semester "الفصل الأول" --subject "تفاضل وتكامل" \\
         --no 2 --type online --title "الاشتقاق" --doctor "د. اسكندر أمير" \\
         --pdf "/path/lecture2.pdf"
@@ -9,9 +10,11 @@ Add a lecture (creates the specialization/level/semester/subject if missing):
 --type is online (أونلاين) or inperson (حضوري). --by defaults to "عبد الله مبارك".
 
 Add a specialization or share a subject with another one (no files copied twice):
-    python add_lecture.py --spec "علوم الحاسوب" --level "المستوى الأول" \\
+    python add_lecture.py --college "كلية العلوم التطبيقية" --year "2026-2027" \\
+        --spec "علوم الحاسوب" --level "المستوى الأول" \\
         --semester "الفصل الأول" --subject "تفاضل وتكامل"
 
+Anything that was marked "soon" (قريباً) opens as soon as you add content to it.
 A subject is found by its name, so the same subject under two specializations
 is one entry with one set of files. Lecture PDFs are stored once under
 content/lectures/<subject id>/ and named from their details.
@@ -52,6 +55,8 @@ def subject_id(cat, name):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--college", default="كلية العلوم التطبيقية")
+    ap.add_argument("--year", default="2026-2027")
     ap.add_argument("--spec", required=True)
     ap.add_argument("--level", required=True)
     ap.add_argument("--semester", required=True)
@@ -67,12 +72,16 @@ def main(argv=None):
     cat = json.loads(CATALOG.read_text(encoding="utf-8")) if CATALOG.exists() else {}
     cat.setdefault("subjects", {})
     cat.setdefault("lectures", {})
-    cat.setdefault("specializations", [])
+    cat.setdefault("colleges", [])
 
     sid = subject_id(cat, a.subject)
-    spec = find_or_add(cat["specializations"], a.spec, {"levels": []})
+    college = find_or_add(cat["colleges"], a.college, {"years": []})
+    year = find_or_add(college["years"], a.year, {"specializations": []})
+    spec = find_or_add(year["specializations"], a.spec, {"levels": []})
     level = find_or_add(spec["levels"], a.level, {"semesters": []})
     sem = find_or_add(level["semesters"], a.semester, {"subjects": []})
+    for node in (college, year, spec, level, sem):
+        node.pop("soon", None)
     if sid not in sem["subjects"]:
         sem["subjects"].append(sid)
 

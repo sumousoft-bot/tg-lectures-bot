@@ -1,8 +1,7 @@
 """Telegram lectures bot: Taiz University, Faculty of Applied Sciences.
 
-Menu flow: specialization > level > semester > subject > lecture. Levels with a
-single option are skipped, so right now a student goes /start > subject > lecture.
-Content is described in catalog.json (see menu.py). The college is in config.json.
+Menu flow: college > year > specialization > level > semester > subject > lecture.
+Every step is shown, unavailable ones are marked "قريباً". Content: catalog.json (see menu.py).
 
 Run on a PC (polling):   python bot.py
 Needs BOT_TOKEN in the environment (never in code, never in chat).
@@ -27,11 +26,47 @@ TOKEN = os.environ.get("BOT_TOKEN", "")
 WEBHOOK_URL = os.environ.get("WEBHOOK_URL", "").rstrip("/")
 PORT = int(os.environ.get("PORT", "10000"))
 
-TITLES = {0: "اختر التخصص:", 1: "اختر المستوى:", 2: "اختر الفصل الدراسي:"}
+TITLES = {0: "اختر الكلية:", 1: "اختر العام الدراسي:", 2: "اختر التخصص:",
+          3: "اختر المستوى:", 4: "اختر الفصل الدراسي:"}
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+# Last choice per user. Kept in a small JSON file. On Railway the disk is wiped on
+# every deploy, so a redeploy forgets everyone's last choice (they just start over).
+DATA_DIR = Path(os.environ.get("DATA_DIR") or "/tmp/lectures_bot_data")
+LAST_FILE = DATA_DIR / "last_choice.json"
+
+
+def load_last():
+    try:
+        return json.loads(LAST_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def save_last(user_id, path):
+    data = load_last()
+    if data.get(str(user_id)) == path:
+        return
+    data[str(user_id)] = path
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = LAST_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(LAST_FILE)
+    except OSError as exc:
+        logging.getLogger("last").warning("could not save last choice (%s)", type(exc).__name__)
+
+
+def last_path(cat, user_id):
+    path = load_last().get(str(user_id))
+    if not isinstance(path, list) or not path or not all(isinstance(i, int) for i in path):
+        return None
+    if menu.build_view(cat, path)["kind"] == "empty":
+        return None
+    return path
 
 
 def catalog():
@@ -51,29 +86,41 @@ def is_owner(update):
     return bool(uid) and update.effective_user is not None and update.effective_user.id == uid
 
 
-def keyboard(view, home):
-    rows = [[InlineKeyboardButton(label, callback_data=menu.encode(path))] for label, path in view["entries"]]
-    nav = []
-    if view["back"] is not None:
-        nav.append(InlineKeyboardButton("🔙 رجوع", callback_data=menu.encode(view["back"])))
-    if view["path"] != home:
-        nav.append(InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([])))
-    if nav:
-        rows.append(nav)
+def keyboard(view, resume=None):
+    rows = []
+    if resume:
+        rows.append([InlineKeyboardButton("↩️ متابعة: " + resume, callback_data="l")])
+    for label, path in view["entries"]:
+        data = menu.SOON_DATA if path is None else menu.encode(path)
+        rows.append([InlineKeyboardButton(label, callback_data=data)])
+    if view["path"]:
+        rows.append([InlineKeyboardButton("🔙 رجوع", callback_data=menu.encode(view["back"])),
+                     InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([]))])
     url = owner_url()
     if url:
         rows.append([InlineKeyboardButton("👤 تواصل مع المُعِدّ", url=url)])
     return InlineKeyboardMarkup(rows)
 
 
-def view_text(view):
+def view_text(cat, view):
+    crumbs = menu.breadcrumb(cat, view["path"])
+    head = ("📍 " + " › ".join(crumbs) + "\n\n") if crumbs else ""
     if view["kind"] == "empty":
-        return "لا يوجد محتوى هنا بعد. جرب لاحقا."
+        return head + "لا يوجد محتوى هنا بعد. جرب لاحقا."
     if view["kind"] == "lectures":
-        return "اختر المحاضرة ويصلك ملفها PDF:"
+        return head + "اختر المحاضرة ويصلك ملفها PDF:"
     if view["kind"] == "subjects":
-        return "اختر المادة:"
-    return TITLES.get(len(view["path"]), "اختر:")
+        return head + "اختر المادة:"
+    return head + TITLES.get(len(view["path"]), "اختر:")
+
+
+def resume_label(cat, path):
+    names = menu.breadcrumb(cat, path)
+    if len(path) > menu.SUBJECTS_DEPTH:
+        sids = menu._subject_ids(cat, path)
+        if path[menu.SUBJECTS_DEPTH] < len(sids):
+            names.append(cat["subjects"][sids[path[menu.SUBJECTS_DEPTH]]]["name"])
+    return " › ".join(names[-3:])
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -81,8 +128,10 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     view = menu.build_view(cat, [])
     text = CONFIG["welcome"]
     if view["kind"] != "empty":
-        text += "\n\n" + view_text(view)
-    await update.message.reply_text(text, reply_markup=keyboard(view, home=view["path"]))
+        text += "\n\n" + view_text(cat, view)
+    last = last_path(cat, update.effective_user.id)
+    resume = resume_label(cat, last) if last else None
+    await update.message.reply_text(text, reply_markup=keyboard(view, resume=resume))
 
 
 async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -99,12 +148,19 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
+    data = query.data or ""
+    if data == menu.SOON_DATA:
+        await query.answer(menu.SOON + " ⏳", show_alert=True)
+        return
     await query.answer()
-    path = menu.decode(query.data or "")
+    cat = catalog()
+    if data == "l":
+        path = last_path(cat, query.from_user.id) or []
+    else:
+        path = menu.decode(data)
     if path is None:
         return
-    cat = catalog()
-    if len(path) == 5:
+    if len(path) == menu.LECTURES_DEPTH + 1:
         found = menu.resolve_lecture(cat, path)
         pdf = (BASE / found[1]["file"]) if found else None
         if not found or not pdf.is_file():
@@ -116,8 +172,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 document=fh, filename=menu.lecture_filename(lec), caption=menu.lecture_caption(subject, lec))
         return
     view = menu.build_view(cat, path)
-    home = menu.build_view(cat, [])["path"]
-    await query.edit_message_text(view_text(view), reply_markup=keyboard(view, home=home))
+    if path and view["kind"] != "empty":
+        save_last(query.from_user.id, path)
+    await query.edit_message_text(view_text(cat, view), reply_markup=keyboard(view))
 
 
 def main():

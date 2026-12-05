@@ -2,20 +2,27 @@
 can run without a token or network.
 
 All content is described in catalog.json:
-  subjects:        id -> {"name": ...}                       (one entry per subject)
-  lectures:        subject id -> [lecture, ...]              (files live once, here)
-  specializations: [{name, levels: [{name, semesters: [{name, subjects: [ids]}]}]}]
+  subjects:  id -> {"name": ...}                  (one entry per subject)
+  lectures:  subject id -> [lecture, ...]         (files live once, here)
+  colleges:  [{name, years: [{name, specializations: [{name, levels:
+             [{name, semesters: [{name, subjects: [ids]}]}]}]}]}]
 
-A subject id can be listed under many specializations, levels and semesters, and
-its lectures are stored once. The college is fixed in config.json.
+Any node may carry "soon": true. It is shown with "قريباً" and cannot be opened.
+A subject id can be listed under many semesters, levels and specializations, and
+its lectures are stored once.
 
-Menu path (list of indices): [specialization, level, semester, subject, lecture].
+Menu path (list of indices): [college, year, specialization, level, semester,
+subject, lecture]. Every step is always shown, even with a single option.
 """
 import json
 import re
 from pathlib import Path
 
-AUTO_SKIP_MAX_DEPTH = 3  # spec/level/semester listings with one entry are skipped
+KEYS = ["colleges", "years", "specializations", "levels", "semesters"]  # child list per depth 0..4
+SUBJECTS_DEPTH = 5   # path length at which a semester is open and its subjects are listed
+LECTURES_DEPTH = 6   # path length at which a subject is open and its lectures are listed
+SOON = "قريباً"
+SOON_DATA = "x"
 
 TYPES = {"online": "أونلاين", "inperson": "حضوري"}
 _TYPE_ORDER = {"online": 0, "inperson": 1}
@@ -73,13 +80,21 @@ def lecture_caption(subject_name, lec):
 
 # ---- tree access ----------------------------------------------------------
 
-def _specs(cat):
-    return cat.get("specializations", [])
+def _node(cat, indices):
+    """The dict at an index path of length 0..5 (root for []), or None if invalid."""
+    node = cat
+    for depth, i in enumerate(indices):
+        if depth >= len(KEYS):
+            return None
+        items = node.get(KEYS[depth], [])
+        if not isinstance(i, int) or i < 0 or i >= len(items):
+            return None
+        node = items[i]
+    return node
 
 
 def _subject_ids(cat, indices):
-    """Subject ids under a [spec, level, semester] path, skipping unknown ids."""
-    node = _node(cat, indices[:3])
+    node = _node(cat, indices[:SUBJECTS_DEPTH])
     if node is None:
         return []
     return [s for s in node.get("subjects", []) if s in cat.get("subjects", {})]
@@ -91,35 +106,12 @@ def lectures_of(cat, subject_id):
     return lecs
 
 
-def _node(cat, indices):
-    """The spec/level/semester dict at an index path of length 0..3 (None if invalid)."""
-    node = {"levels": _specs(cat)}
-    keys = ["levels", "levels", "semesters"]  # root.levels = specializations
-    for depth, i in enumerate(indices):
-        items = node.get(keys[depth], [])
-        if not isinstance(i, int) or i < 0 or i >= len(items):
-            return None
-        node = items[i]
-    return node
-
-
-def _entries_at(cat, indices):
-    """Folder-like entries (names) for a path of length 0..2."""
-    if len(indices) == 0:
-        return [s["name"] for s in _specs(cat)]
-    node = _node(cat, indices)
-    if node is None:
-        return None
-    key = "levels" if len(indices) == 1 else "semesters"
-    return [x["name"] for x in node.get(key, [])]
-
-
 def resolve_lecture(cat, indices):
-    """Index path of length 5 -> (subject_name, lecture dict) or None."""
-    if len(indices) != 5:
+    """Index path of length 7 -> (subject_name, lecture dict) or None."""
+    if len(indices) != LECTURES_DEPTH + 1:
         return None
     sids = _subject_ids(cat, indices)
-    si, li = indices[3], indices[4]
+    si, li = indices[SUBJECTS_DEPTH], indices[LECTURES_DEPTH]
     if not isinstance(si, int) or si < 0 or si >= len(sids):
         return None
     lecs = lectures_of(cat, sids[si])
@@ -128,53 +120,69 @@ def resolve_lecture(cat, indices):
     return cat["subjects"][sids[si]]["name"], lecs[li]
 
 
-def auto_skip(cat, indices):
-    """Descend through single-option spec/level/semester listings."""
-    indices = list(indices)
-    while len(indices) < AUTO_SKIP_MAX_DEPTH:
-        names = _entries_at(cat, indices)
-        if names is not None and len(names) == 1:
-            indices.append(0)
-        else:
+def is_open(cat, indices):
+    """True if every step on the path exists and none of them is marked soon."""
+    node = cat
+    for depth, i in enumerate(indices[:SUBJECTS_DEPTH]):
+        items = node.get(KEYS[depth], [])
+        if not isinstance(i, int) or i < 0 or i >= len(items):
+            return False
+        node = items[i]
+        if node.get("soon"):
+            return False
+    return True
+
+
+def breadcrumb(cat, indices):
+    """Names along the path (college .. semester)."""
+    names, node = [], cat
+    for depth, i in enumerate(indices[:SUBJECTS_DEPTH]):
+        items = node.get(KEYS[depth], [])
+        if not isinstance(i, int) or i < 0 or i >= len(items):
             break
-    return indices
+        node = items[i]
+        names.append(node["name"])
+    return names
 
 
-def back_path(cat, indices):
-    """Nearest ancestor page that is a real choice, or None on the landing page."""
-    for k in range(len(indices) - 1, -1, -1):
-        q = auto_skip(cat, indices[:k])
-        if q != list(indices):
-            return q
-    return None
+def back_path(indices):
+    return list(indices[:-1]) if indices else None
 
 
 def build_view(cat, indices):
     """Returns {"kind": "menu"|"subjects"|"lectures"|"empty", "path", "entries", "back"}.
-    entries is a list of (label, child_path)."""
-    indices = auto_skip(cat, indices)
-    back = back_path(cat, indices)
+    entries is a list of (label, callback_path); callback_path None means "soon"."""
+    indices = list(indices)
     n = len(indices)
-    if n < 3:
-        names = _entries_at(cat, indices)
-        if not names:
-            return {"kind": "empty", "path": indices, "entries": [], "back": back}
-        return {"kind": "menu", "path": indices,
-                "entries": [(nm, indices + [i]) for i, nm in enumerate(names)], "back": back}
-    if n == 3:
-        sids = _subject_ids(cat, indices)
+    back = back_path(indices)
+    empty = {"kind": "empty", "path": indices, "entries": [], "back": back}
+    if n > LECTURES_DEPTH or not is_open(cat, indices):
+        return empty
+    if n < SUBJECTS_DEPTH:
+        node = _node(cat, indices)
+        items = node.get(KEYS[n], []) if node else []
+        if not items:
+            return empty
+        entries = []
+        for i, it in enumerate(items):
+            if it.get("soon"):
+                entries.append((f"{it['name']} · {SOON}", None))
+            else:
+                entries.append((it["name"], indices + [i]))
+        return {"kind": "menu", "path": indices, "entries": entries, "back": back}
+    sids = _subject_ids(cat, indices)
+    if n == SUBJECTS_DEPTH:
         if not sids:
-            return {"kind": "empty", "path": indices, "entries": [], "back": back}
+            return empty
         return {"kind": "subjects", "path": indices,
                 "entries": [(cat["subjects"][s]["name"], indices + [i]) for i, s in enumerate(sids)],
                 "back": back}
-    sids = _subject_ids(cat, indices)
-    si = indices[3]
-    if n != 4 or si < 0 or si >= len(sids):
-        return {"kind": "empty", "path": indices, "entries": [], "back": back}
+    si = indices[SUBJECTS_DEPTH]
+    if si < 0 or si >= len(sids):
+        return empty
     lecs = lectures_of(cat, sids[si])
     if not lecs:
-        return {"kind": "empty", "path": indices, "entries": [], "back": back}
+        return empty
     return {"kind": "lectures", "path": indices,
             "entries": [(lecture_label(l), indices + [i]) for i, l in enumerate(lecs)], "back": back}
 
@@ -195,13 +203,20 @@ def decode(data):
 
 
 def stats(cat):
-    out = []
-    for spec in _specs(cat):
-        sids = set()
-        levels = spec.get("levels", [])
-        for lv in levels:
-            for sem in lv.get("semesters", []):
-                sids.update(s for s in sem.get("subjects", []) if s in cat.get("subjects", {}))
-        files = sum(len(cat.get("lectures", {}).get(s, [])) for s in sids)
-        out.append({"spec": spec["name"], "levels": len(levels), "subjects": len(sids), "files": files})
-    return out
+    """Per specialization name: levels listed, distinct subjects and lectures reachable."""
+    acc = {}
+    for col in cat.get("colleges", []):
+        for yr in col.get("years", []):
+            for sp in yr.get("specializations", []):
+                a = acc.setdefault(sp["name"], {"levels": 0, "sids": set()})
+                for lv in sp.get("levels", []):
+                    if lv.get("soon"):
+                        continue
+                    a["levels"] += 1
+                    for sem in lv.get("semesters", []):
+                        if sem.get("soon"):
+                            continue
+                        a["sids"].update(s for s in sem.get("subjects", []) if s in cat.get("subjects", {}))
+    return [{"spec": name, "levels": a["levels"], "subjects": len(a["sids"]),
+             "files": sum(len(cat.get("lectures", {}).get(s, [])) for s in a["sids"])}
+            for name, a in acc.items()]

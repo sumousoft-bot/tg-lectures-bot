@@ -24,19 +24,23 @@ def sample():
             {"no": 1, "type": "inperson", "title": "النهايات", "doctor": "د. س", "by": "ع", "file": "y"},
             {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. س", "by": "ع", "file": "z"},
         ]},
-        "specializations": [
+        "colleges": [{"name": "كلية", "years": [{"name": "2026-2027", "specializations": [
             {"name": "الأمن السيبراني", "levels": [
-                {"name": "المستوى الأول", "semesters": [{"name": "الفصل الأول", "subjects": ["a", "b"]}]}]},
-        ],
+                {"name": "المستوى الأول", "semesters": [
+                    {"name": "الفصل الأول", "subjects": ["a", "b"]},
+                    {"name": "الفصل الثاني", "soon": True}]},
+                {"name": "المستوى الثاني", "soon": True}]}]}]}],
     }
 
 
 def two_specs():
     c = sample()
-    c["specializations"].append({"name": "علوم الحاسوب", "levels": [
-        {"name": "المستوى الأول", "semesters": [{"name": "الفصل الأول", "subjects": ["a"]}]},
-        {"name": "المستوى الثاني", "semesters": [{"name": "الفصل الأول", "subjects": []}]}]})
+    c["colleges"][0]["years"][0]["specializations"].append({"name": "علوم الحاسوب", "levels": [
+        {"name": "المستوى الأول", "semesters": [{"name": "الفصل الأول", "subjects": ["a"]}]}]})
     return c
+
+
+FIRST_SEM = [0, 0, 0, 0, 0]
 
 
 class NamingTests(unittest.TestCase):
@@ -62,57 +66,80 @@ class NamingTests(unittest.TestCase):
 
 
 class MenuTests(unittest.TestCase):
-    def test_single_options_skipped(self):
-        v = menu.build_view(sample(), [])
-        self.assertEqual(v["kind"], "subjects")
-        self.assertEqual(v["path"], [0, 0, 0])
+    def test_nothing_is_skipped(self):
+        c = sample()
+        v = menu.build_view(c, [])
+        self.assertEqual((v["kind"], [l for l, _ in v["entries"]]), ("menu", ["كلية"]))
         self.assertIsNone(v["back"])
+        for path, titles in (([0], ["2026-2027"]), ([0, 0], ["الأمن السيبراني"])):
+            v = menu.build_view(c, path)
+            self.assertEqual([l for l, _ in v["entries"]], titles)
+            self.assertEqual(v["back"], path[:-1])
+
+    def test_soon_entries_shown_not_clickable(self):
+        v = menu.build_view(sample(), [0, 0, 0])
+        self.assertEqual([l for l, _ in v["entries"]], ["المستوى الأول", "المستوى الثاني · قريباً"])
+        self.assertIsNone(v["entries"][1][1])
+        v = menu.build_view(sample(), [0, 0, 0, 0])
+        self.assertEqual(v["entries"][1], ("الفصل الثاني · قريباً", None))
+
+    def test_soon_path_is_empty(self):
+        self.assertEqual(menu.build_view(sample(), [0, 0, 0, 1])["kind"], "empty")
+        self.assertEqual(menu.build_view(sample(), [0, 0, 0, 0, 1])["kind"], "empty")
+
+    def test_subjects_and_back(self):
+        v = menu.build_view(sample(), FIRST_SEM)
+        self.assertEqual(v["kind"], "subjects")
+        self.assertEqual([l for l, _ in v["entries"]], ["تفاضل وتكامل", "الفيزياء"])
+        self.assertEqual(v["back"], [0, 0, 0, 0])
 
     def test_lectures_sorted_number_then_type(self):
-        v = menu.build_view(sample(), [0, 0, 0, 0])
+        v = menu.build_view(sample(), FIRST_SEM + [0])
         self.assertEqual([l for l, _ in v["entries"]],
                          ["المحاضرة 1 (أونلاين) - النهايات - د. س", "المحاضرة 1 (حضوري) - النهايات - د. س", "المحاضرة 10 (أونلاين) - التكامل - د. س"])
-
-    def test_back_from_lectures_is_subject_list(self):
-        v = menu.build_view(sample(), [0, 0, 0, 0])
-        self.assertEqual(v["back"], [0, 0, 0])
-
-    def test_two_specs_shows_choice_and_back(self):
-        c = two_specs()
-        self.assertEqual(menu.build_view(c, [])["kind"], "menu")
-        v = menu.build_view(c, [1])  # computer science has two levels
-        self.assertEqual(v["kind"], "menu")
-        self.assertEqual(v["back"], [])
-        v = menu.build_view(c, [0])  # cyber: single level and semester skip to subjects
-        self.assertEqual(v["path"], [0, 0, 0])
-        self.assertEqual(v["back"], [])
+        self.assertEqual(v["back"], FIRST_SEM)
 
     def test_shared_subject_one_set_of_files(self):
         c = two_specs()
-        a = menu.build_view(c, [0, 0, 0, 0])["entries"]
-        b = menu.build_view(c, [1, 0, 0, 0])["entries"]
+        a = menu.build_view(c, FIRST_SEM + [0])["entries"]
+        b = menu.build_view(c, [0, 0, 1, 0, 0, 0])["entries"]
         self.assertEqual([l for l, _ in a], [l for l, _ in b])
 
     def test_resolve_lecture(self):
-        subject, lec = menu.resolve_lecture(sample(), [0, 0, 0, 0, 0])
+        subject, lec = menu.resolve_lecture(sample(), FIRST_SEM + [0, 0])
         self.assertEqual((subject, lec["file"]), ("تفاضل وتكامل", "z"))
 
     def test_bad_paths(self):
         c = sample()
-        for p in ([9], [0, 9], [0, 0, 0, 9], [0, 0, 0, 0, 9], [0, 0, 0, 5, 0]):
-            v = menu.build_view(c, p)
-            self.assertIn(v["kind"], ("empty", "menu", "subjects"))
-        self.assertIsNone(menu.resolve_lecture(c, [0, 0, 0, 5, 0]))
+        for p in ([9], [0, 9], [0, 0, 0, 9], FIRST_SEM + [9], FIRST_SEM + [0, 9], [0] * 9):
+            self.assertEqual(menu.build_view(c, p)["kind"], "empty")
+        self.assertIsNone(menu.resolve_lecture(c, FIRST_SEM + [5, 0]))
 
-    def test_empty_semester(self):
-        self.assertEqual(menu.build_view(two_specs(), [1, 1])["kind"], "empty")
+    def test_breadcrumb(self):
+        self.assertEqual(menu.breadcrumb(sample(), FIRST_SEM),
+                         ["كلية", "2026-2027", "الأمن السيبراني", "المستوى الأول", "الفصل الأول"])
 
     def test_decode(self):
         self.assertEqual(menu.decode(menu.encode([0, 1, 2])), [0, 1, 2])
         self.assertIsNone(menu.decode("m:x"))
 
     def test_callback_data_limit(self):
-        self.assertLessEqual(len(menu.encode([99, 99, 99, 99, 99]).encode()), 64)
+        self.assertLessEqual(len(menu.encode([99] * 7).encode()), 64)
+
+
+class LastChoiceTests(unittest.TestCase):
+    def test_save_and_resume(self):
+        with tempfile.TemporaryDirectory() as d:
+            bot.DATA_DIR = Path(d)
+            bot.LAST_FILE = Path(d) / "last_choice.json"
+            c = sample()
+            self.assertIsNone(bot.last_path(c, 7))
+            bot.save_last(7, FIRST_SEM)
+            self.assertEqual(bot.last_path(c, 7), FIRST_SEM)
+            self.assertIsNone(bot.last_path(c, 8))
+            bot.save_last(7, [0, 0, 0, 1])  # a "soon" page is not resumable
+            self.assertIsNone(bot.last_path(c, 7))
+            self.assertIn("الأمن السيبراني", bot.resume_label(c, FIRST_SEM))
 
 
 class RealCatalogTests(unittest.TestCase):
@@ -164,7 +191,7 @@ class AddLectureTests(unittest.TestCase):
             run("--spec", "س2", "--level", "م1", "--semester", "ف1", "--subject", "مادة")
             cat = json.loads((d / "catalog.json").read_text(encoding="utf-8"))
             self.assertEqual(len(cat["subjects"]), 1)
-            self.assertEqual(len(cat["specializations"]), 2)
+            self.assertEqual(len(cat["colleges"][0]["years"][0]["specializations"]), 2)
             lec = cat["lectures"]["subj1"][0]
             self.assertTrue((d / lec["file"]).is_file())
             self.assertIn("حضوري", lec["file"])

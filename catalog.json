@@ -16,17 +16,43 @@
       }
     ]
   },
-  "specializations": [
+  "colleges": [
     {
-      "name": "الأمن السيبراني",
-      "levels": [
+      "name": "كلية العلوم التطبيقية",
+      "years": [
         {
-          "name": "المستوى الأول",
-          "semesters": [
+          "name": "2026-2027",
+          "specializations": [
             {
-              "name": "الفصل الأول",
-              "subjects": [
-                "calc1"
+              "name": "الأمن السيبراني",
+              "levels": [
+                {
+                  "name": "المستوى الأول",
+                  "semesters": [
+                    {
+                      "name": "الفصل الأول",
+                      "subjects": [
+                        "calc1"
+                      ]
+                    },
+                    {
+                      "name": "الفصل الثاني",
+                      "soon": true
+                    }
+                  ]
+                },
+                {
+                  "name": "المستوى الثاني",
+                  "soon": true
+                },
+                {
+                  "name": "المستوى الثالث",
+                  "soon": true
+                },
+                {
+                  "name": "المستوى الرابع",
+                  "soon": true
+                }
               ]
             }
           ]
