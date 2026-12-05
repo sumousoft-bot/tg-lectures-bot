@@ -142,10 +142,11 @@ class OwnerTests(unittest.TestCase):
     def test_owner_link_forms(self):
         from profile_setup import owner_url
         for raw, want in (("@abc", "https://t.me/abc"), ("t.me/abc", "https://t.me/abc"),
-                          ("https://t.me/abc", "https://t.me/abc"), ("javascript:x", ""), ("", "")):
+                          ("https://t.me/abc", "https://t.me/abc"), ("javascript:x", "")):
             os.environ["OWNER_LINK"] = raw
             self.assertEqual(owner_url(), want)
         os.environ.pop("OWNER_LINK")
+        self.assertEqual(owner_url(), "https://t.me/a3bm_11")  # default from config.json
 
 
 class AddLectureTests(unittest.TestCase):

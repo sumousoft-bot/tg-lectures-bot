@@ -3,9 +3,11 @@
 Runs from post_init. Only sets a field when it differs, to stay inside Telegram's
 rate limits. Never logs the token.
 """
+import json
 import logging
 import os
 import re
+from pathlib import Path
 
 from telegram import BotCommand
 
@@ -23,8 +25,14 @@ DESCRIPTION = (
 
 
 def owner_url():
-    """OWNER_LINK from the environment as an https link ("@name", "t.me/name" or a full link)."""
+    """OWNER_LINK (env, else owner_link in config.json) as an https link ("@name", "t.me/name" or a full link)."""
     raw = (os.environ.get("OWNER_LINK") or "").strip()
+    if not raw:
+        try:
+            cfg = json.loads((Path(__file__).resolve().parent / "config.json").read_text(encoding="utf-8"))
+            raw = str(cfg.get("owner_link") or "").strip()
+        except (OSError, ValueError):
+            raw = ""
     if not raw:
         return ""
     if raw.startswith("@"):
