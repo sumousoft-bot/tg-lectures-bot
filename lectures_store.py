@@ -47,12 +47,17 @@ def find(data, lid):
     return next((x for x in data["items"] if x["id"] == lid), None)
 
 
-def duplicate(cat, data, sid, no, typ, skip_id=None):
-    """True if that subject already has a visible or pending lecture with the same number and type."""
+def _kind(x):
+    return x.get("kind") or "full"
+
+
+def duplicate(cat, data, sid, no, typ, skip_id=None, kind="full"):
+    """True if that subject already has a visible or pending file with the same number, type and kind."""
+    kind = kind or "full"
     for l in cat.get("lectures", {}).get(sid, []):
-        if l.get("no") == no and l.get("type") == typ:
+        if l.get("no") == no and l.get("type") == typ and _kind(l) == kind:
             return True
-    return any(x["sid"] == sid and x["no"] == no and x["type"] == typ and x["id"] != skip_id
+    return any(x["sid"] == sid and x["no"] == no and x["type"] == typ and _kind(x) == kind and x["id"] != skip_id
                and x["status"] != "removed" for x in data["items"])
 
 
@@ -119,5 +124,5 @@ def merge(cat, data):
             continue
         out["lectures"].setdefault(x["sid"], []).append(
             {"no": x["no"], "type": x["type"], "title": x["title"], "doctor": x["doctor"],
-             "by": x["by"], "tg_file_id": x["tg_file_id"]})
+             "by": x["by"], "tg_file_id": x["tg_file_id"], **({"kind": x["kind"]} if x.get("kind") else {})})
     return out

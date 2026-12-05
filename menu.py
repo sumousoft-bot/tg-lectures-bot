@@ -26,6 +26,14 @@ SOON_DATA = "x"
 
 TYPES = {"online": "أونلاين", "inperson": "حضوري"}
 _TYPE_ORDER = {"online": 0, "inperson": 1}
+# kind: what the file is. No "kind" field means the prepared full lecture (all older lectures).
+KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "original": "المحاضرة الأصل"}
+KIND_ORDER = {"full": 0, "summary": 1, "original": 2}
+
+
+def kind_of(lec):
+    k = lec.get("kind")
+    return k if k in KINDS else "full"
 _BAD_CHARS = re.compile(r'[\\/:*?"<>|\r\n]+')
 
 
@@ -44,9 +52,13 @@ def lecture_number_type(lec):
     return f"{lec['no']} ({type_ar(lec)})"
 
 
+def kind_name(lec):
+    return KINDS[kind_of(lec)] + " " + lecture_number_type(lec)
+
+
 def lecture_label(lec):
-    """Button text: "المحاضرة" + number, type, title, doctor."""
-    parts = ["المحاضرة " + lecture_number_type(lec), lec.get("title", "")]
+    """Button text: kind name + number, type, title, doctor."""
+    parts = [kind_name(lec), lec.get("title", "")]
     if lec.get("doctor"):
         parts.append(lec["doctor"])
     return " - ".join(p for p in parts if p)
@@ -55,10 +67,10 @@ def lecture_label(lec):
 def lecture_filename(lec):
     """File name the student receives:
     "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
-    parts = ["المحاضرة " + lecture_number_type(lec), lec.get("title", "")]
+    parts = [kind_name(lec), lec.get("title", "")]
     if lec.get("doctor"):
         parts.append(lec["doctor"])
-    if lec.get("by"):
+    if lec.get("by") and kind_of(lec) != "original":
         parts.append("إعداد " + lec["by"])
     name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
     return name + ".pdf"
@@ -67,13 +79,13 @@ def lecture_filename(lec):
 def lecture_caption(subject_name, lec):
     lines = [
         f"📚 المادة: {subject_name}",
-        f"🔢 المحاضرة: {lecture_number_type(lec)}",
+        f"🔢 {KINDS[kind_of(lec)]}: {lecture_number_type(lec)}",
     ]
     if lec.get("title"):
         lines.append(f"📝 العنوان: {lec['title']}")
     if lec.get("doctor"):
         lines.append(f"👨‍🏫 الدكتور: {lec['doctor']}")
-    if lec.get("by"):
+    if lec.get("by") and kind_of(lec) != "original":
         lines.append(f"✍️ إعداد {lec['by']}")
     return "\n".join(lines)
 
@@ -102,7 +114,7 @@ def _subject_ids(cat, indices):
 
 def lectures_of(cat, subject_id):
     lecs = list(cat.get("lectures", {}).get(subject_id, []))
-    lecs.sort(key=lambda l: (l.get("no", 0), _TYPE_ORDER.get(l.get("type"), 0)))
+    lecs.sort(key=lambda l: (l.get("no", 0), _TYPE_ORDER.get(l.get("type"), 0), KIND_ORDER[kind_of(l)]))
     return lecs
 
 

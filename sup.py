@@ -45,14 +45,15 @@ def home_rows(owner, uid, pending_count=0):
 
 def lec_title(x):
     st = {"live": "", "paused": " ⏸", "pending": " 🕓"}.get(x["status"], "")
-    return f"{x['no']} ({menu.TYPES.get(x['type'], '')}) {x['title']}{st}"
+    k = "" if menu.kind_of(x) == "full" else {"summary": "ملخص ", "original": "الأصل "}[menu.kind_of(x)]
+    return f"{k}{x['no']} ({menu.TYPES.get(x['type'], '')}) {x['title']}{st}"
 
 
 def preview_text(cat, a):
     sname = cat["subjects"][a["sid"]]["name"]
     return ("معاينة المحاضرة:\n\n"
             f"المادة: {sname}\nالرقم: {a['no']}\nالعنوان: {a['title']}\nالدكتور: {a['doctor']}\n"
-            f"النوع: {menu.TYPES[a['type']]}\nإعداد: {a['by']}\n\nهل تنشرها؟")
+            f"النوع: {menu.TYPES[a['type']]}\nالملف: {menu.KINDS[a.get('kind', 'full')]}\nإعداد: {a['by']}\n\nهل تنشرها؟")
 
 
 def lectures_for(uid, owner, ldata, adata, cat):
@@ -136,8 +137,10 @@ async def handle(update, context, ctx):
             return
         ud["add"] = {"sid": sids[n], "step": "file", "spec": p[2], "lv": int(p[3]), "sem": int(p[4])}
         await show(f"المادة: {cat['subjects'][sids[n]]['name']}\n\n{STEP_PROMPTS['file']}", [cancel_row()])
-    elif act == "t" and len(p) > 2 and ud.get("add", {}).get("step") == "type" and p[2] in menu.TYPES:
+    elif act == "t" and len(p) > 2 and ud.get("add", {}).get("step") == "type" and p[2] in menu.TYPES \
+            and (len(p) < 4 or p[3] in ("summary", "original")):
         ud["add"]["type"] = p[2]
+        ud["add"]["kind"] = p[3] if len(p) > 3 else "full"
         ud["add"]["step"] = "preview"
         await show(preview_text(ctx["full_cat"], ud["add"]),
                    [[Btn("✅ نشر", callback_data="s:p"), Btn("❌ إلغاء", callback_data="s:x")]])
@@ -146,14 +149,14 @@ async def handle(update, context, ctx):
         if not (uid == owner or astore.can(adata, uid, "add", a["spec"], a.get("lv"), a.get("sem"), a["sid"])):
             await show("ليس لديك صلاحية.", [home])
             return
-        if lstore.duplicate(ctx["full_cat"], ldata, a["sid"], a["no"], a["type"]):
+        if lstore.duplicate(ctx["full_cat"], ldata, a["sid"], a["no"], a["type"], kind=a.get("kind")):
             await show("توجد محاضرة بنفس الرقم والنوع في هذه المادة. غيّر الرقم وابدأ من جديد.", [home])
             ud.pop("add", None)
             return
         review = astore.needs_review(adata, uid, owner)
         item = lstore.add(ldata, {"sid": a["sid"], "no": a["no"], "type": a["type"], "title": a["title"],
                                   "doctor": a["doctor"], "by": a["by"], "tg_file_id": a["file_id"],
-                                  "added_by": uid, "status": "pending" if review else "live"})
+                                  **({"kind": a["kind"]} if a.get("kind", "full") != "full" else {}), "added_by": uid, "status": "pending" if review else "live"})
         lstore.save(lpath, ldata)
         astore.log(adata, uid, "pending" if review else "publish", f"{item['id']} {a['sid']} {a['no']}")
         astore.save(ctx["admin_path"], adata)
@@ -213,7 +216,7 @@ async def handle(update, context, ctx):
             return
         if p[3] == "type":
             new_type = "inperson" if x["type"] == "online" else "online"
-            if lstore.duplicate(ctx["full_cat"], ldata, x["sid"], x["no"], new_type, skip_id=x["id"]):
+            if lstore.duplicate(ctx["full_cat"], ldata, x["sid"], x["no"], new_type, skip_id=x["id"], kind=x.get("kind")):
                 await q.answer("يوجد رقم مطابق بهذا النوع", show_alert=True)
                 return
             fields = {"type": new_type}
@@ -326,7 +329,7 @@ async def on_message(update, context, ctx):
             await msg.reply_text("اكتب رقما فقط.")
             return True
         no = int(text)
-        if lstore.duplicate(ctx["full_cat"], ldata, x["sid"], no, x["type"], skip_id=x["id"]):
+        if lstore.duplicate(ctx["full_cat"], ldata, x["sid"], no, x["type"], skip_id=x["id"], kind=x.get("kind")):
             await msg.reply_text("يوجد رقم مطابق في نفس المادة والنوع.")
             return True
         if lstore.set_number(ldata, x["id"], no):
@@ -375,8 +378,11 @@ async def on_message(update, context, ctx):
         a["step"] = "type"
         sup = adata["supervisors"].get(str(uid))
         a["by"] = (sup or {}).get("name") or ctx.get("owner_name", "المعد")
-        await msg.reply_text("نوع المحاضرة:", reply_markup=Markup([[
-            Btn("أونلاين", callback_data="s:t:online"), Btn("حضوري", callback_data="s:t:inperson")], cancel_row()]))
+        await msg.reply_text("ماذا ترفع؟ (النوع والملف):", reply_markup=Markup([
+            [Btn("المحاضرة أونلاين", callback_data="s:t:online"), Btn("المحاضرة حضوري", callback_data="s:t:inperson")],
+            [Btn("ملخص أونلاين", callback_data="s:t:online:summary"), Btn("ملخص حضوري", callback_data="s:t:inperson:summary")],
+            [Btn("الأصل أونلاين", callback_data="s:t:online:original"), Btn("الأصل حضوري", callback_data="s:t:inperson:original")],
+            cancel_row()]))
         return True
     else:
         return True

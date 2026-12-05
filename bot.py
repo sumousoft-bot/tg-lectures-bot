@@ -343,7 +343,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         found = menu.resolve_lecture(cat, path)
         lec_ = found[1] if found else None
         if found:
-            stats.download(f"{menu._subject_ids(cat, path)[path[5]]}:{lec_['no']}:{lec_.get('type', '')}")
+            stats.download(f"{menu._subject_ids(cat, path)[path[5]]}:{lec_['no']}:{lec_.get('type', '')}" + (":" + lec_["kind"] if lec_.get("kind") else ""))
         if lec_ and lec_.get("tg_file_id"):
             await query.message.reply_document(document=lec_["tg_file_id"], caption=menu.lecture_caption(found[0], lec_))
             return

@@ -55,9 +55,11 @@ PERIODS = [("t", "اليوم"), ("w", "7 أيام"), ("m", "30 يوم"), ("a", "
 
 def _lec_name(cat, key):
     sid, _, rest = key.partition(":")
-    no, _, typ = rest.partition(":")
+    no, _, rest = rest.partition(":")
+    typ, _, kind = rest.partition(":")
     name = cat.get("subjects", {}).get(sid, {}).get("name", sid)
-    return f"{name} - محاضرة {no} ({menu_types.get(typ, typ)})"
+    pre = {"summary": "ملخص محاضرة", "original": "المحاضرة الأصل"}.get(kind, "محاضرة")
+    return f"{name} - {pre} {no} ({menu_types.get(typ, typ)})"
 
 
 menu_types = {"online": "أونلاين", "inperson": "حضوري"}

@@ -496,6 +496,33 @@ class PermissionV2Tests(LectureFlowTests):
         self.assertTrue(any("معلّق" in str(x) for x in self.sent))
 
 
+class KindTests(LectureFlowTests):
+    def test_three_kinds_coexist_and_sort(self):
+        import lectures_store as ls, menu
+        for suffix in ("", ":summary", ":original"):
+            steps = self.steps_add("6")
+            steps = [(k, v.replace("s:t:online", "s:t:online" + suffix) if k == "cb" else v) for k, v in steps]
+            self.run_flow(7, steps)
+        items = ls.load(self.d / "lectures_extra.json")["items"]
+        self.assertEqual(sorted(x.get("kind", "full") for x in items), ["full", "original", "summary"])
+        cat = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
+        labs = [menu.lecture_label(l) for l in menu.lectures_of(cat, items[0]["sid"]) if l["no"] == 6]
+        self.assertTrue(labs[0].startswith("المحاضرة 6"))
+        self.assertTrue(labs[1].startswith("ملخص المحاضرة 6"))
+        self.assertTrue(labs[2].startswith("المحاضرة الأصل 6"))
+        # same number+type+kind is a duplicate, a different kind is not
+        d = ls.load(self.d / "lectures_extra.json")
+        self.assertTrue(ls.duplicate(self.cat, d, items[0]["sid"], 6, "online", kind="summary"))
+        self.assertFalse(ls.duplicate(self.cat, d, items[0]["sid"], 7, "online", kind="summary"))
+
+    def test_old_lectures_unchanged(self):
+        import menu
+        lec = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "عبد الله مبارك"}
+        self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير")
+        self.assertIn("🔢 المحاضرة: 1 (أونلاين)", menu.lecture_caption("م", lec))
+        self.assertIn("🔢 ملخص المحاضرة", menu.lecture_caption("م", {**lec, "kind": "summary"}))
+
+
 class StatsTests(unittest.TestCase):
     def setUp(self):
         import stats, tempfile, pathlib
