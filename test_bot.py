@@ -766,7 +766,7 @@ class BookletSectionTests(unittest.TestCase):
         secs = dict((n, p) for n, p in menu.section_entries(self.cat, "english101_2025", [0, 1, 0, 0, 0, 3]))
         self.assertIn(menu.SECTIONS["booklet"], secs)
         view = menu.section_view(self.cat, secs[menu.SECTIONS["booklet"]])
-        self.assertEqual(len(view["entries"]), 18)
+        self.assertEqual(len(view["entries"]), 26)
 
     def test_booklets_not_in_lectures(self):
         lecs = menu.lectures_of(self.cat, "english101_2025")
