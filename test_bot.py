@@ -717,5 +717,42 @@ class AddSetTests(unittest.TestCase):
         errs, _ = check_catalog.check(sample(), d)
         self.assertTrue(any("missing file" in e for e in errs))
 
-if __name__ == "__main__":
-    unittest.main()
+
+
+
+class ExerciseSectionTests(unittest.TestCase):
+    """The تمارين section: exercise-kind files get their own button inside a subject."""
+
+    def setUp(self):
+        self.cat = menu.load(HERE / "catalog.json")
+
+    def test_exercise_section_listed(self):
+        import json
+        cat = self.cat
+        # find linalg_2025 path under 2026/2025
+        col = cat["colleges"][0]
+        path = None
+        for ci, c in enumerate(cat["colleges"]):
+            for yi, y in enumerate(c["years"]):
+                for si, s in enumerate(y["specializations"]):
+                    for li, l in enumerate(s["levels"]):
+                        for mi, sem in enumerate(l.get("semesters", [])):
+                            if "linalg_2025" in sem.get("subjects", []):
+                                path = [ci, yi, si, li, mi, sem["subjects"].index("linalg_2025")]
+        self.assertIsNotNone(path)
+        sections = menu.section_entries(cat, "linalg_2025", path)
+        names = [n for n, _ in sections]
+        self.assertIn(menu.SECTIONS["exercise"], names)
+        ex_path = [p for n, p in sections if n == menu.SECTIONS["exercise"]][0]
+        view = menu.section_view(cat, ex_path)
+        self.assertEqual(view["kind"], "section")
+        self.assertEqual(len(view["entries"]), 16)
+
+    def test_exercises_not_in_lectures(self):
+        lecs = menu.lectures_of(self.cat, "linalg_2025")
+        self.assertTrue(all(l.get("kind") != "exercise" for l in lecs))
+        self.assertEqual(len(lecs), 20)
+
+    def test_exercise_label(self):
+        lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "عبد الله مبارك"}
+        self.assertEqual(menu.kind_name(lec), "تمارين 2")
