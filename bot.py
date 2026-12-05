@@ -34,6 +34,8 @@ logging.basicConfig(format="%(asctime)s %(levelname)s %(name)s: %(message)s", le
 def home_path():
     return menu.build_view(CONTENT, [])["path"]
 
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 def keyboard(view, show_home):
     rows = [[InlineKeyboardButton(label, callback_data=menu.encode(path))] for label, path in view["entries"]]
