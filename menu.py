@@ -29,10 +29,10 @@ TYPES = {"online": "أونلاين", "inperson": "حضوري"}
 _TYPE_ORDER = {"online": 0, "inperson": 1}
 # kind: what the file is. No "kind" field means the prepared full lecture (all older lectures).
 KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "original": "المحاضرة الأصل",
-         "exam": "نموذج امتحان", "extra": "مادة مهمة", "exercise": "تمارين"}
+         "exam": "نموذج امتحان", "extra": "مادة مهمة", "exercise": "تمارين", "booklet": "ملزمة"}
 # Files of these kinds are not lectures: each has its own section button inside the subject.
-SECTIONS = {"exam": "📝 نماذج الامتحانات", "extra": "📎 مواد مهمة أخرى", "exercise": "✏️ تمارين"}
-SECTION_INDEX = {-1: "exam", -2: "extra", -3: "exercise"}   # last number of a menu path (callback) that opens a section
+SECTIONS = {"exam": "📝 نماذج الامتحانات", "extra": "📎 مواد مهمة أخرى", "exercise": "✏️ تمارين", "booklet": "📖 الملزمة"}
+SECTION_INDEX = {-1: "exam", -2: "extra", -3: "exercise", -4: "booklet"}   # last number of a menu path (callback) that opens a section
 SECTION_PATH = {v: k for k, v in SECTION_INDEX.items()}
 KIND_ORDER = {"full": 0, "summary": 1, "original": 2}
 

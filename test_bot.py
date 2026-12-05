@@ -756,3 +756,18 @@ class ExerciseSectionTests(unittest.TestCase):
     def test_exercise_label(self):
         lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "عبد الله مبارك"}
         self.assertEqual(menu.kind_name(lec), "تمارين 2")
+
+
+class BookletSectionTests(unittest.TestCase):
+    def setUp(self):
+        self.cat = menu.load(HERE / "catalog.json")
+
+    def test_booklet_section_listed(self):
+        secs = dict((n, p) for n, p in menu.section_entries(self.cat, "english101_2025", [0, 1, 0, 0, 0, 3]))
+        self.assertIn(menu.SECTIONS["booklet"], secs)
+        view = menu.section_view(self.cat, secs[menu.SECTIONS["booklet"]])
+        self.assertEqual(len(view["entries"]), 12)
+
+    def test_booklets_not_in_lectures(self):
+        lecs = menu.lectures_of(self.cat, "english101_2025")
+        self.assertTrue(all(l.get("kind") != "booklet" for l in lecs))
