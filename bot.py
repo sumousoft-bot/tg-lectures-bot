@@ -15,8 +15,10 @@ from pathlib import Path
 
 from telegram.constants import ParseMode
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes
+from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
+                          MessageHandler, filters)
 
+import feedback
 import menu
 from profile_setup import post_init, owner_url
 
@@ -97,6 +99,8 @@ def keyboard(view, resume=None):
     for label, path in view["entries"]:
         data = menu.SOON_DATA if path is None else menu.encode(path)
         rows.append([InlineKeyboardButton(label, callback_data=data)])
+    if not view["path"]:
+        rows.append([InlineKeyboardButton("💬 الملاحظات والمشاكل والاقتراحات", callback_data="f")])
     if view["path"]:
         rows.append([InlineKeyboardButton("🔙 رجوع", callback_data=menu.encode(view["back"])),
                      InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([]))])
@@ -136,6 +140,7 @@ def welcome_html():
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data.pop("fb", None)
     cat = catalog()
     view = menu.build_view(cat, [])
     text = welcome_html()
@@ -159,6 +164,46 @@ async def stats_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text("\n".join(lines) if lines else "لا يوجد محتوى بعد.")
 
 
+FEEDBACK_HISTORY = {}  # user id -> send times (memory only; resets on restart)
+
+
+def feedback_keyboard():
+    return InlineKeyboardMarkup([[InlineKeyboardButton("❌ إلغاء", callback_data="fc"),
+                                  InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([]))]])
+
+
+async def feedback_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not owner_id():
+        await update.message.reply_text(feedback.NOT_READY)
+        return
+    context.user_data["fb"] = True
+    await update.message.reply_text(feedback.ASK, reply_markup=feedback_keyboard())
+
+
+async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """A private text message counts as a note only right after the student tapped the feedback button."""
+    if not context.user_data.get("fb") or update.message is None or not update.message.text:
+        return
+    user = update.effective_user
+    text = update.message.text.strip()
+    if len(text) > feedback.MAX_LEN:
+        await update.message.reply_text(feedback.TOO_LONG)
+        return
+    wait = feedback.wait_seconds(FEEDBACK_HISTORY, user.id)
+    if wait:
+        await update.message.reply_text(feedback.wait_text(wait))
+        return
+    try:
+        await context.bot.send_message(owner_id(), feedback.owner_message(user, text))
+    except Exception as exc:  # owner never opened the bot, or blocked it
+        logging.getLogger("feedback").warning("could not forward a note (%s)", type(exc).__name__)
+        await update.message.reply_text(feedback.NOT_READY)
+        return
+    feedback.record(FEEDBACK_HISTORY, user.id)
+    context.user_data.pop("fb", None)
+    await update.message.reply_text(feedback.THANKS)
+
+
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
@@ -166,7 +211,18 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer(menu.SOON + " ⏳", show_alert=True)
         return
     await query.answer()
+    if data == "f":
+        if not owner_id():
+            await query.edit_message_text(feedback.NOT_READY)
+            return
+        context.user_data["fb"] = True
+        await query.edit_message_text(feedback.ASK, reply_markup=feedback_keyboard())
+        return
+    if data in ("fc", "l") or data.startswith("m"):
+        context.user_data.pop("fb", None)
     cat = catalog()
+    if data == "fc":
+        data = "m"
     if data == "l":
         path = last_path(cat, query.from_user.id) or []
     else:
@@ -198,7 +254,9 @@ def main():
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("id", my_id))
     app.add_handler(CommandHandler("stats", stats_cmd))
+    app.add_handler(CommandHandler("feedback", feedback_cmd, filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(on_button))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, on_text))
     if WEBHOOK_URL:
         app.run_webhook(listen="0.0.0.0", port=PORT, url_path=TOKEN, webhook_url=f"{WEBHOOK_URL}/{TOKEN}")
     else:

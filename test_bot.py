@@ -168,7 +168,40 @@ class RealCatalogTests(unittest.TestCase):
         for txt in (ps.NAME, ps.SHORT, ps.description()):
             for bad in ("كلية العلوم التطبيقية", "الأمن السيبراني", "للتواصل", "إعداد:", "إعداد،"):
                 self.assertNotIn(bad, txt)
-        self.assertTrue(ps.description().endswith("إعداد عبد الله مبارك https://t.me/a3bm_11"))
+        self.assertNotIn("http", ps.description())
+        self.assertLessEqual(len(ps.SHORT), 120)
+        self.assertLessEqual(len(ps.description()), 512)
+        for txt in (ps.SHORT, ps.description(), bot.CONFIG["welcome"]):
+            self.assertFalse(any(ch in txt for ch in "\u200b\u200c\u200d\u200e\u200f\u202a\u202b\u202c\u2066\u2067\u2069\ufeff\xa0"))
+            self.assertNotIn("  ", txt)
+
+
+class FeedbackTests(unittest.TestCase):
+    def test_rate_limit(self):
+        import feedback
+        h = {}
+        self.assertEqual(feedback.wait_seconds(h, 1, now=1000), 0)
+        feedback.record(h, 1, now=1000)
+        self.assertGreater(feedback.wait_seconds(h, 1, now=1010), 0)
+        self.assertEqual(feedback.wait_seconds(h, 1, now=1100), 0)
+        for k in range(4):
+            feedback.record(h, 1, now=1100 + k * 100)
+        self.assertGreater(feedback.wait_seconds(h, 1, now=1800), 0)   # 5 in the hour
+        self.assertEqual(feedback.wait_seconds(h, 1, now=1000 + 3700), 0)
+        self.assertEqual(feedback.wait_seconds(h, 2, now=1010), 0)     # other users unaffected
+
+    def test_owner_message(self):
+        import feedback
+        u = type("U", (), {"first_name": "علي", "last_name": None, "username": "ali", "id": 5})()
+        m = feedback.owner_message(u, "اقتراح")
+        for part in ("علي", "@ali", "5", "اقتراح"):
+            self.assertIn(part, m)
+
+    def test_root_has_feedback_button(self):
+        kb = bot.keyboard(menu.build_view(menu.load(HERE / "catalog.json"), []))
+        self.assertIn("f", [b.callback_data for row in kb.inline_keyboard for b in row])
+        kb = bot.keyboard(menu.build_view(menu.load(HERE / "catalog.json"), [0]))
+        self.assertNotIn("f", [b.callback_data for row in kb.inline_keyboard for b in row])
 
 
 class OwnerTests(unittest.TestCase):

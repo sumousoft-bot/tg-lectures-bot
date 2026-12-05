@@ -14,14 +14,15 @@ from telegram import BotCommand
 log = logging.getLogger("profile")
 
 NAME = "محاضرات جامعة تعز"
-SHORT = "ملخصات محاضرات جامعة تعز، مرتبة بالكلية والتخصص والمستوى والمادة."
-OWNER_NAME = "عبد الله مبارك"
+SHORT = "ملخصات محاضرات جامعة تعز بصيغة PDF، مرتبة بالكلية والتخصص والمستوى والمادة، مجانا لكل الطلاب."
 DESCRIPTION = (
     "🎓 محاضرات جامعة تعز\n\n"
-    "ملخصات محاضرات مرتبة بالكلية والعام الدراسي والتخصص والمستوى والفصل والمادة.\n"
-    "اضغط ابدأ، اختر المادة، واستلم ملخص المحاضرة بصيغة PDF.\n\n"
-    "إعداد " + OWNER_NAME
+    "ملخصات محاضرات بصيغة PDF، مرتبة بالكلية والعام الدراسي والتخصص والمستوى والفصل والمادة.\n\n"
+    "اضغط ابدأ، اختر المادة، واستلم ملف المحاضرة مباشرة.\n\n"
+    "💬 لديك ملاحظة أو اقتراح؟ تجدها داخل البوت.\n\n"
+    "🤝 تريد إضافة كليتك أو تخصصك والانضمام لفريق الإشراف؟ تواصل مع المعد من زر «تواصل مع المعد» داخل البوت."
 )
+
 
 def owner_url():
     """OWNER_LINK (env, else owner_link in config.json) as an https link ("@name", "t.me/name" or a full link)."""
@@ -42,9 +43,9 @@ def owner_url():
 
 
 def description():
-    url = owner_url()
-    # Telegram descriptions cannot hold named links, so the plain link goes next to the name
-    return DESCRIPTION + (f" {url}" if url else "")
+    # Telegram descriptions cannot hold named links, so no link and no name line here.
+    # The tappable name lives in the welcome message and the contact button.
+    return DESCRIPTION
 
 
 COMMANDS = [
