@@ -90,7 +90,7 @@ class MenuTests(unittest.TestCase):
     def test_subjects_and_back(self):
         v = menu.build_view(sample(), FIRST_SEM)
         self.assertEqual(v["kind"], "subjects")
-        self.assertEqual([l for l, _ in v["entries"]], ["تفاضل وتكامل", "الفيزياء"])
+        self.assertEqual([l for l, _ in v["entries"]], ["تفاضل وتكامل", "الفيزياء · قريباً"])
         self.assertEqual(v["back"], [0, 0, 0, 0])
 
     def test_lectures_sorted_number_then_type(self):

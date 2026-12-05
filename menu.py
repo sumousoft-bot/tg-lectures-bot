@@ -174,9 +174,14 @@ def build_view(cat, indices):
     if n == SUBJECTS_DEPTH:
         if not sids:
             return empty
-        return {"kind": "subjects", "path": indices,
-                "entries": [(cat["subjects"][s]["name"], indices + [i]) for i, s in enumerate(sids)],
-                "back": back}
+        entries = []
+        for i, s in enumerate(sids):
+            name = cat["subjects"][s]["name"]
+            if lectures_of(cat, s):
+                entries.append((name, indices + [i]))
+            else:  # no lectures uploaded yet: visible, not clickable
+                entries.append((f"{name} · {SOON}", None))
+        return {"kind": "subjects", "path": indices, "entries": entries, "back": back}
     si = indices[SUBJECTS_DEPTH]
     if si < 0 or si >= len(sids):
         return empty

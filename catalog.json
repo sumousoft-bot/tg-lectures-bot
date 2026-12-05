@@ -2,6 +2,27 @@
   "subjects": {
     "calc1": {
       "name": "تفاضل وتكامل"
+    },
+    "linalg": {
+      "name": "الجبر الخطي"
+    },
+    "intro_pc": {
+      "name": "مقدمة للحاسبات"
+    },
+    "cpp": {
+      "name": "أساسيات البرمجة بلغة C++"
+    },
+    "cyber_intro": {
+      "name": "مقدمة في الأمن السيبراني"
+    },
+    "islamic": {
+      "name": "ثقافة إسلامية"
+    },
+    "arabic": {
+      "name": "لغة عربية"
+    },
+    "english": {
+      "name": "English"
     }
   },
   "lectures": {
@@ -32,7 +53,14 @@
                     {
                       "name": "الفصل الأول",
                       "subjects": [
-                        "calc1"
+                        "calc1",
+                        "linalg",
+                        "intro_pc",
+                        "cpp",
+                        "cyber_intro",
+                        "islamic",
+                        "arabic",
+                        "english"
                       ]
                     },
                     {
