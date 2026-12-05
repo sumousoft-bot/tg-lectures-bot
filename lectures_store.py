@@ -83,6 +83,17 @@ def set_number(data, lid, no):
     return True
 
 
+def update(data, lid, **fields):
+    """Change title, doctor, type, tg_file_id or status of one item (snapshot first, for undo)."""
+    x = find(data, lid)
+    allowed = {"title", "doctor", "type", "tg_file_id", "status"}
+    if not x or not fields or set(fields) - allowed:
+        return False
+    _snapshot(data)
+    x.update(fields)
+    return True
+
+
 def remove(data, lid):
     x = find(data, lid)
     if not x:

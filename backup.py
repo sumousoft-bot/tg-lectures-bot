@@ -39,7 +39,7 @@ def push_files(files, repo, token, message):
 def collect(data_dir):
     d = Path(data_dir)
     out = {}
-    for name in ("admin.json", "last_choice.json", "lectures_extra.json"):
+    for name in ("admin.json", "last_choice.json", "lectures_extra.json", "stats.json"):
         f = d / name
         if f.is_file():
             out[name] = f.read_bytes()

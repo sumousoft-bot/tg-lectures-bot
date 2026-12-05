@@ -22,11 +22,18 @@ def cancel_row():
     return [Btn("❌ إلغاء", callback_data="s:x")]
 
 
-def allowed_specs(adata, uid, owner, cat, perm="add"):
+def allowed_specs(adata, uid, owner, cat):
     allspecs = spec_list(cat)
     if uid == owner:
         return allspecs
-    return [(k, l) for k, l in allspecs if astore.can(adata, uid, perm, k)]
+    if not astore.can(adata, uid, "add"):
+        return []
+    mine = set(astore.sup_specs(adata["supervisors"][str(uid)]))
+    return [(k, l) for k, l in allspecs if k in mine]
+
+
+def ok_level(adata, uid, owner, spec, lv=None, sem=None, sid=None):
+    return uid == owner or astore.in_scope(adata, uid, spec, lv, sem, sid)
 
 
 def home_rows(owner, uid, pending_count=0):
@@ -48,8 +55,12 @@ def preview_text(cat, a):
             f"النوع: {menu.TYPES[a['type']]}\nإعداد: {a['by']}\n\nهل تنشرها؟")
 
 
-def lectures_for(uid, owner, ldata):
-    return [x for x in ldata["items"] if uid == owner or x.get("added_by") == uid]
+def lectures_for(uid, owner, ldata, adata, cat):
+    if uid == owner:
+        return list(ldata["items"])
+    sup = adata["supervisors"].get(str(uid))
+    extra = astore.subjects_in_scope(cat, sup) if sup and sup["perms"].get("edit_others") else set()
+    return [x for x in ldata["items"] if x.get("added_by") == uid or x["sid"] in extra]
 
 
 async def handle(update, context, ctx):
@@ -58,7 +69,8 @@ async def handle(update, context, ctx):
     owner = ctx["owner"]
     adata = astore.load(ctx["admin_path"])
     if uid != owner and not astore.is_active(adata, uid):
-        await q.answer("غير مسموح", show_alert=True)
+        suspended = str(uid) in adata["supervisors"]
+        await q.answer("حسابك معلّق من المعد مؤقتا" if suspended else "غير مسموح", show_alert=True)
         return
     cat = ctx["cat"]  # base catalog
     lpath = ctx["lectures_path"]
@@ -74,11 +86,13 @@ async def handle(update, context, ctx):
     if act == "h":
         ud.pop("add", None)
         ud.pop("renum", None)
+        ud.pop("edit", None)
         pend = sum(1 for x in ldata["items"] if x["status"] == "pending")
         await show("لوحة المشرف", home_rows(owner, uid, pend))
     elif act == "x":
         ud.pop("add", None)
         ud.pop("renum", None)
+        ud.pop("edit", None)
         await show("تم الإلغاء.", [home])
     elif act == "a":
         specs = allowed_specs(adata, uid, owner, cat)
@@ -91,7 +105,8 @@ async def handle(update, context, ctx):
             return
         i, j, k = (int(x) for x in p[2].split("."))
         levels = cat["colleges"][i]["years"][j]["specializations"][k].get("levels", [])
-        rows = [[Btn(lv["name"], callback_data=f"s:e:{p[2]}:{n}")] for n, lv in enumerate(levels) if not lv.get("soon")]
+        rows = [[Btn(lv["name"], callback_data=f"s:e:{p[2]}:{n}")] for n, lv in enumerate(levels)
+                if not lv.get("soon") and ok_level(adata, uid, owner, p[2], n)]
         await show("اختر المستوى:", rows + [home])
     elif act == "e" and len(p) > 3:
         if p[2] not in [k for k, _ in allowed_specs(adata, uid, owner, cat)]:
@@ -99,7 +114,8 @@ async def handle(update, context, ctx):
         i, j, k = (int(x) for x in p[2].split("."))
         lv = int(p[3])
         sems = cat["colleges"][i]["years"][j]["specializations"][k]["levels"][lv].get("semesters", [])
-        rows = [[Btn(s["name"], callback_data=f"s:q:{p[2]}:{lv}:{n}")] for n, s in enumerate(sems) if not s.get("soon")]
+        rows = [[Btn(s["name"], callback_data=f"s:q:{p[2]}:{lv}:{n}")] for n, s in enumerate(sems)
+                if not s.get("soon") and ok_level(adata, uid, owner, p[2], lv, n)]
         await show("اختر الفصل:", rows + [home])
     elif act == "q" and len(p) > 4:
         if p[2] not in [k for k, _ in allowed_specs(adata, uid, owner, cat)]:
@@ -107,7 +123,8 @@ async def handle(update, context, ctx):
         i, j, k = (int(x) for x in p[2].split("."))
         path = [i, j, k, int(p[3]), int(p[4])]
         sids = menu._subject_ids(cat, path)
-        rows = [[Btn(cat["subjects"][s]["name"], callback_data=f"s:z:{p[2]}:{p[3]}:{p[4]}:{n}")] for n, s in enumerate(sids)]
+        rows = [[Btn(cat["subjects"][s]["name"], callback_data=f"s:z:{p[2]}:{p[3]}:{p[4]}:{n}")] for n, s in enumerate(sids)
+                if ok_level(adata, uid, owner, p[2], int(p[3]), int(p[4]), s)]
         await show("اختر المادة:", rows + [home])
     elif act == "z" and len(p) > 5:
         if p[2] not in [k for k, _ in allowed_specs(adata, uid, owner, cat)]:
@@ -115,9 +132,9 @@ async def handle(update, context, ctx):
         i, j, k = (int(x) for x in p[2].split("."))
         sids = menu._subject_ids(cat, [i, j, k, int(p[3]), int(p[4])])
         n = int(p[5])
-        if n >= len(sids):
+        if n >= len(sids) or not ok_level(adata, uid, owner, p[2], int(p[3]), int(p[4]), sids[n]):
             return
-        ud["add"] = {"sid": sids[n], "step": "file", "spec": p[2]}
+        ud["add"] = {"sid": sids[n], "step": "file", "spec": p[2], "lv": int(p[3]), "sem": int(p[4])}
         await show(f"المادة: {cat['subjects'][sids[n]]['name']}\n\n{STEP_PROMPTS['file']}", [cancel_row()])
     elif act == "t" and len(p) > 2 and ud.get("add", {}).get("step") == "type" and p[2] in menu.TYPES:
         ud["add"]["type"] = p[2]
@@ -126,14 +143,14 @@ async def handle(update, context, ctx):
                    [[Btn("✅ نشر", callback_data="s:p"), Btn("❌ إلغاء", callback_data="s:x")]])
     elif act == "p" and ud.get("add", {}).get("step") == "preview":
         a = ud["add"]
-        if not (uid == owner or astore.can(adata, uid, "add", a["spec"])):
+        if not (uid == owner or astore.can(adata, uid, "add", a["spec"], a.get("lv"), a.get("sem"), a["sid"])):
             await show("ليس لديك صلاحية.", [home])
             return
         if lstore.duplicate(ctx["full_cat"], ldata, a["sid"], a["no"], a["type"]):
             await show("توجد محاضرة بنفس الرقم والنوع في هذه المادة. غيّر الرقم وابدأ من جديد.", [home])
             ud.pop("add", None)
             return
-        review = adata["settings"]["review"] and uid != owner
+        review = astore.needs_review(adata, uid, owner)
         item = lstore.add(ldata, {"sid": a["sid"], "no": a["no"], "type": a["type"], "title": a["title"],
                                   "doctor": a["doctor"], "by": a["by"], "tg_file_id": a["file_id"],
                                   "added_by": uid, "status": "pending" if review else "live"})
@@ -151,26 +168,70 @@ async def handle(update, context, ctx):
         else:
             await show("تم النشر ✅", [home])
     elif act == "m":
-        mine = lectures_for(uid, owner, ldata)
+        mine = lectures_for(uid, owner, ldata, adata, cat)
         rows = [[Btn(lec_title(x), callback_data=f"s:v:{x['id']}")] for x in mine[-30:]]
         rows.append([Btn("↩️ تراجع عن آخر تغيير", callback_data="s:U")] if uid == owner else [])
         await show("المحاضرات" + ("" if mine else ": لا يوجد شيء بعد"), [r for r in rows if r] + [home])
     elif act == "v" and len(p) > 2:
         x = lstore.find(ldata, p[2])
-        if not x or (uid != owner and x.get("added_by") != uid):
+        if not x or not (uid == owner or x.get("added_by") == uid
+                         or astore.can_manage(adata, uid, "edit", x, cat, owner)
+                         or astore.can_manage(adata, uid, "pause", x, cat, owner)):
             return
         sname = ctx["full_cat"]["subjects"].get(x["sid"], {}).get("name", "")
         state = {"live": "منشورة", "paused": "موقوفة", "pending": "بانتظار المراجعة"}[x["status"]]
-        rows = [[Btn("▶️ نشر" if x["status"] != "live" else "⏸ إيقاف", callback_data=f"s:u:{x['id']}"),
-                 Btn("🔢 تغيير الرقم", callback_data=f"s:n:{x['id']}")],
-                [Btn("🗑 حذف", callback_data=f"s:r:{x['id']}")], [Btn("🔙 المحاضرات", callback_data="s:m")]]
-        await show(f"{sname}\n{lec_title(x)}\nالدكتور: {x['doctor']}\nالحالة: {state}", rows)
+
+        def may(perm):
+            return astore.can_manage(adata, uid, perm, x, cat, owner)
+        first = []
+        if may("pause"):
+            first.append(Btn("▶️ نشر" if x["status"] != "live" else "⏸ إيقاف", callback_data=f"s:u:{x['id']}"))
+        if may("renumber"):
+            first.append(Btn("🔢 تغيير الرقم", callback_data=f"s:n:{x['id']}"))
+        rows = [first] if first else []
+        if may("edit"):
+            rows.append([Btn("✏️ تعديل (عنوان، دكتور، نوع، ملف)", callback_data=f"s:E:{x['id']}")])
+        if may("delete"):
+            rows.append([Btn("🗑 حذف", callback_data=f"s:r:{x['id']}")])
+        rows.append([Btn("🔙 المحاضرات", callback_data="s:m")])
+        who = "" if x.get("added_by") == uid else f"\nأضافها: {x['by']}"
+        await show(f"{sname}\n{lec_title(x)}\nالدكتور: {x['doctor']}\nالحالة: {state}{who}", rows)
+    elif act == "E" and len(p) > 2:
+        x = lstore.find(ldata, p[2])
+        if not x or not astore.can_manage(adata, uid, "edit", x, cat, owner):
+            await q.answer("لا تملك الصلاحية", show_alert=True)
+            return
+        await show("ماذا تريد أن تعدل؟", [
+            [Btn("العنوان", callback_data=f"s:F:{x['id']}:title"), Btn("الدكتور", callback_data=f"s:F:{x['id']}:doctor")],
+            [Btn("النوع (أونلاين/حضوري)", callback_data=f"s:F:{x['id']}:type"),
+             Btn("استبدال الملف", callback_data=f"s:F:{x['id']}:file")],
+            [Btn("🔙 رجوع", callback_data=f"s:v:{x['id']}")]])
+    elif act == "F" and len(p) > 3:
+        x = lstore.find(ldata, p[2])
+        if not x or p[3] not in ("title", "doctor", "type", "file") or not astore.can_manage(adata, uid, "edit", x, cat, owner):
+            await q.answer("لا تملك الصلاحية", show_alert=True)
+            return
+        if p[3] == "type":
+            new_type = "inperson" if x["type"] == "online" else "online"
+            if lstore.duplicate(ctx["full_cat"], ldata, x["sid"], x["no"], new_type, skip_id=x["id"]):
+                await q.answer("يوجد رقم مطابق بهذا النوع", show_alert=True)
+                return
+            fields = {"type": new_type}
+            if x["status"] == "live" and astore.needs_review(adata, uid, owner):
+                fields["status"] = "pending"
+            lstore.update(ldata, x["id"], **fields)
+            lstore.save(lpath, ldata)
+            astore.log(adata, uid, "edit", f"{x['id']} type")
+            astore.save(ctx["admin_path"], adata)
+            await show("تم تغيير النوع ✅", [[Btn("🔙 المحاضرة", callback_data=f"s:v:{x['id']}")]])
+        else:
+            ud["edit"] = {"id": x["id"], "field": p[3]}
+            prompt = "أرسل ملف PDF الجديد." if p[3] == "file" else "اكتب القيمة الجديدة."
+            await show(prompt, [cancel_row()])
     elif act in ("u", "r", "R", "n") and len(p) > 2:
         x = lstore.find(ldata, p[2])
-        if not x or (uid != owner and x.get("added_by") != uid):
-            return
-        perm = {"u": "remove", "r": "remove", "R": "remove", "n": "reorder"}[act]
-        if not (uid == owner or astore.can(adata, uid, perm, None)):
+        perm = {"u": "pause", "r": "delete", "R": "delete", "n": "renumber"}[act]
+        if not x or not astore.can_manage(adata, uid, perm, x, cat, owner):
             await q.answer("لا تملك الصلاحية", show_alert=True)
             return
         if act == "u":
@@ -227,7 +288,36 @@ async def on_message(update, context, ctx):
     if uid != owner and not astore.is_active(adata, uid):
         ud.pop("add", None)
         ud.pop("renum", None)
+        ud.pop("edit", None)
         return False
+    if ud.get("edit"):
+        ldata = lstore.load(ctx["lectures_path"])
+        x = lstore.find(ldata, ud["edit"]["id"])
+        field = ud["edit"]["field"]
+        if not x or not astore.can_manage(adata, uid, "edit", x, ctx["cat"], owner):
+            ud.pop("edit", None)
+            return False
+        if field == "file":
+            d = msg.document
+            if d is None or d.mime_type != "application/pdf" or (d.file_size or 0) > MAX_PDF:
+                await msg.reply_text("أرسل ملف PDF فقط (حتى 45 ميجابايت).")
+                return True
+            fields = {"tg_file_id": d.file_id}
+        else:
+            text = (msg.text or "").strip()
+            if not text or len(text) > (80 if field == "title" else 60):
+                await msg.reply_text("القيمة فارغة أو طويلة. أعد المحاولة.")
+                return True
+            fields = {field: text}
+        if x["status"] == "live" and astore.needs_review(adata, uid, owner):
+            fields["status"] = "pending"
+        lstore.update(ldata, x["id"], **fields)
+        lstore.save(ctx["lectures_path"], ldata)
+        astore.log(adata, uid, "edit", f"{x['id']} {field}")
+        astore.save(ctx["admin_path"], adata)
+        ud.pop("edit", None)
+        await msg.reply_text("تم التعديل ✅" + (" وهي الآن بانتظار مراجعة المعد." if fields.get("status") == "pending" else ""))
+        return True
     if ud.get("renum") and msg.text:
         ldata = lstore.load(ctx["lectures_path"])
         x = lstore.find(ldata, ud["renum"])

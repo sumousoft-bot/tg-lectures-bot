@@ -25,6 +25,7 @@ import admin
 import admin_store
 import feedback
 import lectures_store
+import stats
 import sup
 import menu
 from profile_setup import post_init, owner_url
@@ -92,9 +93,13 @@ def flush_last():
 
 
 async def flush_loop():
+    n = 0
     while True:
         await asyncio.sleep(20)
         flush_last()
+        n += 1
+        if n % 3 == 0:
+            stats.flush()
 
 
 def last_path(cat, user_id):
@@ -214,6 +219,8 @@ async def admin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("لوحة التحكم", reply_markup=admin.home_markup())
     elif admin_store.is_active(admin_store.load(DATA_DIR / "admin.json"), uid):
         await update.message.reply_text("لوحة المشرف", reply_markup=InlineKeyboardMarkup(sup.home_rows(owner_id(), uid)))
+    elif str(uid) in admin_store.load(DATA_DIR / "admin.json")["supervisors"]:
+        await update.message.reply_text("حسابك كمشرف معلّق من المعد مؤقتا.")
     # anyone else: silent
 
 
@@ -223,6 +230,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if arg.startswith("inv_") and len(arg) < 40:
         await admin.join_with_invite(update, context, arg[4:], admin_ctx(context))
         return
+    stats.start(update.effective_user.id)
     cat = catalog()
     view = menu.build_view(cat, [])
     text = welcome_html()
@@ -264,7 +272,9 @@ async def feedback_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """A private text counts as a note only right after the student tapped the feedback button."""
-    if (context.user_data.get("add") or context.user_data.get("renum")) and update.message is not None \
+    if context.user_data.get("strange") and await admin.on_range_text(update, context, admin_ctx(context)):
+        return
+    if (context.user_data.get("add") or context.user_data.get("renum") or context.user_data.get("edit")) and update.message is not None \
             and await sup.on_message(update, context, admin_ctx(context)):
         return
     if not context.user_data.get("fb") or update.message is None or not update.message.text:
@@ -293,7 +303,7 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_doc(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if update.message is not None and context.user_data.get("add"):
+    if update.message is not None and (context.user_data.get("add") or context.user_data.get("edit")):
         await sup.on_message(update, context, admin_ctx(context))
 
 
@@ -317,6 +327,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["fb"] = True
         await query.edit_message_text(feedback.ASK, reply_markup=feedback_keyboard())
         return
+    stats.touch(query.from_user.id)
     if data in ("fc", "l") or data.startswith("m"):
         context.user_data.pop("fb", None)
     cat = catalog()
@@ -331,6 +342,8 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if len(path) == menu.LECTURES_DEPTH + 1:
         found = menu.resolve_lecture(cat, path)
         lec_ = found[1] if found else None
+        if found:
+            stats.download(f"{menu._subject_ids(cat, path)[path[5]]}:{lec_['no']}:{lec_.get('type', '')}")
         if lec_ and lec_.get("tg_file_id"):
             await query.message.reply_document(document=lec_["tg_file_id"], caption=menu.lecture_caption(found[0], lec_))
             return
@@ -344,6 +357,10 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 document=fh, filename=menu.lecture_filename(lec), caption=menu.lecture_caption(subject, lec))
         return
     view = menu.build_view(cat, path)
+    if len(path) == 3:
+        stats.spec_open(".".join(map(str, path)))
+    elif len(path) == menu.LECTURES_DEPTH and view["kind"] != "empty":
+        stats.subject_open(menu._subject_ids(cat, path)[path[5]])
     if path and view["kind"] != "empty":
         save_last(query.from_user.id, path)
     await query.edit_message_text(view_text(cat, view), reply_markup=keyboard(view),
@@ -360,6 +377,8 @@ async def on_error(update, context):
 
 async def startup(app):
     await post_init(app)
+    stats.init(DATA_DIR / "stats.json")
+    admin_store.LOG_HOOK = lambda actor, action: stats.act(actor, action)
     app.bot_data["backup_task"] = asyncio.create_task(admin.nightly_backup(app, DATA_DIR, owner_id()))
     app.bot_data["flush_task"] = asyncio.create_task(flush_loop())
 
@@ -370,6 +389,7 @@ async def shutdown(app):
         if task:
             task.cancel()
     flush_last()
+    stats.flush()
 
 
 def main():

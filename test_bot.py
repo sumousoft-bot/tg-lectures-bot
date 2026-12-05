@@ -419,6 +419,141 @@ class SpeedTests(unittest.TestCase):
             bot._CAT.clear()
 
 
+class PermissionV2Tests(LectureFlowTests):
+    def test_v1_migration(self):
+        import admin_store as st
+        old = {"name": "S", "specs": ["0.0.0"], "paused": False, "since": 1,
+               "perms": {"add": True, "edit": True, "remove": False, "reorder": True}}
+        s = st.normalize(old)
+        self.assertEqual(s["scopes"], [st.full_scope("0.0.0")])
+        self.assertFalse(s["perms"]["delete"] or s["perms"]["pause"])
+        self.assertTrue(s["perms"]["renumber"])
+        self.assertFalse(s["perms"]["edit_others"])
+        self.assertIn("specs", s)                       # old keys kept (rollback safe)
+
+    def test_scope_limits_levels_and_subjects(self):
+        import admin_store as st
+        a = st.load(self.d / "admin.json")
+        a["supervisors"]["7"]["scopes"] = [{"spec": "0.0.0", "levels": [0], "sems": [0], "subjects": ["calc1"]}]
+        st.save(self.d / "admin.json", a)
+        self.assertTrue(st.can(a, 7, "add", "0.0.0", 0, 0, "calc1"))
+        self.assertFalse(st.can(a, 7, "add", "0.0.0", 0, 0, "arabic"))
+        self.assertFalse(st.can(a, 7, "add", "0.0.0", 1, 0, "calc1"))
+        self.assertFalse(st.can(a, 7, "add", "0.0.1", 0, 0, "calc1"))
+        # flow: choosing a forbidden subject is refused
+        ud = self.run_flow(7, [("cb", "s:a"), ("cb", "s:y:0.0.0"), ("cb", "s:e:0.0.0:0"), ("cb", "s:q:0.0.0:0:0"),
+                               ("cb", "s:z:0.0.0:0:0:6")])
+        self.assertNotIn("add", ud)
+        ud = self.run_flow(7, [("cb", "s:z:0.0.0:0:0:0")])
+        self.assertEqual(ud["add"]["sid"], "calc1")
+
+    def test_toggle_scope_item(self):
+        import admin_store as st
+        sc = st.full_scope("0.0.0")
+        keys = ["a", "b", "c"]
+        self.assertTrue(st.toggle_scope_item(sc, "subjects", "b", keys))
+        self.assertEqual(sc["subjects"], ["a", "c"])
+        self.assertTrue(st.toggle_scope_item(sc, "subjects", "b", keys))
+        self.assertIsNone(sc["subjects"])                    # all again
+        st.toggle_scope_item(sc, "subjects", "a", keys); st.toggle_scope_item(sc, "subjects", "b", keys)
+        self.assertFalse(st.toggle_scope_item(sc, "subjects", "c", keys))   # never empty
+
+    def test_per_supervisor_review_and_edit_others(self):
+        import lectures_store as ls, admin_store as st
+        a = st.load(self.d / "admin.json")
+        a["supervisors"]["7"]["perms"]["review"] = True
+        st.save(self.d / "admin.json", a)
+        self.run_flow(7, self.steps_add("4"))
+        it = ls.load(self.d / "lectures_extra.json")["items"][0]
+        self.assertEqual(it["status"], "pending")            # review flag on this supervisor only
+        a = st.load(self.d / "admin.json")
+        st.accept_invite(a, st.new_invite(a, ["0.0.0"], 1), 8, "ثاني")
+        st.save(self.d / "admin.json", a)
+        self.assertFalse(st.can_manage(a, 8, "edit", it, self.cat, 1))          # not his, no edit_others
+        a["supervisors"]["8"]["perms"]["edit_others"] = True
+        self.assertTrue(st.can_manage(a, 8, "edit", it, self.cat, 1))
+        a["supervisors"]["8"]["scopes"] = [{"spec": "0.0.0", "levels": None, "sems": None, "subjects": ["arabic"]}]
+        self.assertFalse(st.can_manage(a, 8, "edit", it, self.cat, 1))          # subject outside his scope
+
+    def test_edit_flow_and_pending_on_review(self):
+        import lectures_store as ls, admin_store as st
+        self.run_flow(7, self.steps_add("5"))
+        lid = ls.load(self.d / "lectures_extra.json")["items"][0]["id"]
+        pdf = type("D", (), {"mime_type": "application/pdf", "file_size": 5, "file_id": "NEWFID"})()
+        self.run_flow(7, [("cb", f"s:F:{lid}:title"), ("text", "عنوان جديد")])
+        self.run_flow(7, [("cb", f"s:F:{lid}:file"), ("doc", pdf)])
+        self.run_flow(7, [("cb", f"s:F:{lid}:type")])
+        it = ls.load(self.d / "lectures_extra.json")["items"][0]
+        self.assertEqual((it["title"], it["tg_file_id"], it["type"], it["status"]), ("عنوان جديد", "NEWFID", "inperson", "live"))
+        a = st.load(self.d / "admin.json"); a["supervisors"]["7"]["perms"]["edit"] = False; st.save(self.d / "admin.json", a)
+        self.sent.clear(); self.run_flow(7, [("cb", f"s:E:{lid}")])
+        self.assertTrue(any("لا تملك" in str(x) for x in self.sent))
+
+    def test_suspended_supervisor_is_refused(self):
+        import admin_store as st
+        a = st.load(self.d / "admin.json"); st.set_paused(a, 7, True, 1); st.save(self.d / "admin.json", a)
+        self.run_flow(7, [("cb", "s:a")])
+        self.assertTrue(any("معلّق" in str(x) for x in self.sent))
+
+
+class StatsTests(unittest.TestCase):
+    def setUp(self):
+        import stats, tempfile, pathlib
+        self.stats = stats
+        self.d = pathlib.Path(tempfile.mkdtemp())
+        stats.init(self.d / "stats.json")
+
+    def test_counts_and_unique(self):
+        s = self.stats
+        now = 1_800_000_000
+        for u in (1, 2, 1):
+            s.touch(u, now)
+        s.start(3, now)
+        s.download("calc1:1:online", now); s.download("calc1:1:online", now); s.download("arabic:1:online", now)
+        s.spec_open("0.0.0", now); s.subject_open("calc1", now); s.act(7, "add", now)
+        r = s.summary("t", now)
+        self.assertEqual((r["users"], r["taps"], r["starts"], r["downloads"]), (3, 4, 1, 3))
+        self.assertEqual(s.top(r["dl"])[0], ("calc1:1:online", 2))
+        self.assertEqual(r["ac"]["7"]["add"], 1)
+
+    def test_periods_and_range(self):
+        s = self.stats
+        day = 86400
+        now = 1_800_000_000
+        s.touch(1, now - 40 * day); s.touch(2, now - 3 * day); s.touch(3, now)
+        self.assertEqual(s.summary("t", now)["users"], 1)
+        self.assertEqual(s.summary("w", now)["users"], 2)
+        self.assertEqual(s.summary("m", now)["users"], 2)
+        self.assertEqual(s.summary("a", now)["users"], 3)
+        d1 = s.today(now - 41 * day); d2 = s.today(now - 39 * day)
+        self.assertEqual(s.summary("c", now, (d1, d2))["users"], 1)
+        self.assertEqual(s.parse_range("2026-12-05 2026-12-01"), ("2026-12-01", "2026-12-05"))
+        self.assertIsNone(s.parse_range("abc"))
+        self.assertIsNone(s.parse_range("2026-13-01 2026-12-01"))
+
+    def test_flush_roundtrip_and_prune(self):
+        import time
+        s = self.stats
+        s.touch(1, time.time() - 500 * 86400); s.touch(2); s.download("a:1:online")
+        self.assertTrue(s.flush())
+        self.assertFalse(s.flush())                       # nothing changed, no write
+        s.init(self.d / "stats.json")
+        r = s.summary("a")
+        self.assertEqual((r["users"], r["downloads"]), (1, 1))   # 500-day-old day pruned
+
+    def test_page_renders(self):
+        import admin, admin_store as st, menu
+        cat = menu.load("catalog.json")
+        self.stats.touch(1); self.stats.download("calc1:1:online"); self.stats.act("7", "add")
+        a = st.empty(); a["supervisors"]["7"] = {"name": "سامي"}
+        txt = admin.stats_text(cat, a, "t")
+        self.assertIn("سامي", txt)
+        self.assertIn("محاضرة 1", txt)
+        for row in admin.stats_markup("w").inline_keyboard:
+            for b in row:
+                self.assertLessEqual(len(b.callback_data.encode()), 64)
+
+
 class OwnerTests(unittest.TestCase):
     class U:
         def __init__(self, uid):
