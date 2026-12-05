@@ -42,6 +42,8 @@ def home_markup():
     return Markup([
         [Btn("👥 المشرفون", callback_data="a:s"), Btn("➕ دعوة مشرف", callback_data="a:i")],
         [Btn("📜 سجل العمليات", callback_data="a:l"), Btn("⚙️ الإعدادات", callback_data="a:g")],
+        [Btn("➕ إضافة محاضرة", callback_data="s:a"), Btn("📚 المحاضرات", callback_data="s:m")],
+        [Btn("✅ بانتظار المراجعة", callback_data="s:w")],
         [Btn("💾 نسخ احتياطي الآن", callback_data="a:b")],
     ])
 

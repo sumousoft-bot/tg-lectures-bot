@@ -23,6 +23,8 @@ from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, Con
 import admin
 import admin_store
 import feedback
+import lectures_store
+import sup
 import menu
 from profile_setup import post_init, owner_url
 
@@ -79,8 +81,13 @@ def last_path(cat, user_id):
     return path
 
 
-def catalog():
+def base_catalog():
     return menu.load(CATALOG)  # read per request: small file, always current
+
+
+def catalog():
+    """Base catalog plus live lectures added from Telegram (volume)."""
+    return lectures_store.merge(base_catalog(), lectures_store.load(DATA_DIR / "lectures_extra.json"))
 
 
 def owner_id():
@@ -144,7 +151,9 @@ def welcome_html():
 
 
 def admin_ctx(context):
-    return {"owner": owner_id(), "cat": catalog(), "data_path": DATA_DIR / "admin.json",
+    return {"owner": owner_id(), "cat": base_catalog(), "full_cat": catalog(),
+            "data_path": DATA_DIR / "admin.json", "admin_path": DATA_DIR / "admin.json",
+            "lectures_path": DATA_DIR / "lectures_extra.json", "owner_name": CONFIG.get("owner_name", "المعد"),
             "data_dir": DATA_DIR, "bot_username": context.bot.username}
 
 
@@ -153,7 +162,7 @@ async def admin_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_owner(update):
         await update.message.reply_text("لوحة التحكم", reply_markup=admin.home_markup())
     elif admin_store.is_active(admin_store.load(DATA_DIR / "admin.json"), uid):
-        await update.message.reply_text("أهلا بك مشرفا. إضافة المحاضرات من هنا ستتوفر قريبا.")
+        await update.message.reply_text("لوحة المشرف", reply_markup=InlineKeyboardMarkup(sup.home_rows(owner_id(), uid)))
     # anyone else: silent
 
 
@@ -203,7 +212,9 @@ async def feedback_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """A private text message counts as a note only right after the student tapped the feedback button."""
+    """A private text counts as a note only right after the student tapped the feedback button."""
+    if update.message is not None and await sup.on_message(update, context, admin_ctx(context)):
+        return
     if not context.user_data.get("fb") or update.message is None or not update.message.text:
         return
     user = update.effective_user
@@ -226,6 +237,11 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(feedback.THANKS)
 
 
+async def on_doc(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.message is not None and context.user_data.get("add"):
+        await sup.on_message(update, context, admin_ctx(context))
+
+
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
@@ -233,6 +249,9 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer(menu.SOON + " ⏳", show_alert=True)
         return
     await query.answer()
+    if data.startswith("s:"):
+        await sup.handle(update, context, admin_ctx(context))
+        return
     if data.startswith("a:"):
         await admin.handle(update, context, admin_ctx(context))
         return
@@ -256,6 +275,10 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     if len(path) == menu.LECTURES_DEPTH + 1:
         found = menu.resolve_lecture(cat, path)
+        lec_ = found[1] if found else None
+        if lec_ and lec_.get("tg_file_id"):
+            await query.message.reply_document(document=lec_["tg_file_id"], caption=menu.lecture_caption(found[0], lec_))
+            return
         pdf = (BASE / found[1]["file"]) if found else None
         if not found or not pdf.is_file():
             await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
@@ -296,6 +319,7 @@ def main():
     app.add_handler(CommandHandler("admin", admin_cmd, filters.ChatType.PRIVATE))
     app.add_handler(CommandHandler("feedback", feedback_cmd, filters.ChatType.PRIVATE))
     app.add_handler(CallbackQueryHandler(on_button))
+    app.add_handler(MessageHandler(filters.Document.ALL & filters.ChatType.PRIVATE, on_doc))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE, on_text))
     if WEBHOOK_URL:
         app.run_webhook(listen="0.0.0.0", port=PORT, url_path=TOKEN, webhook_url=f"{WEBHOOK_URL}/{TOKEN}")

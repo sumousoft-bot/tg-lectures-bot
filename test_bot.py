@@ -275,6 +275,114 @@ class AdminTests(unittest.TestCase):
         self.assertFalse(backup.run(d)[0])
 
 
+class LectureFlowTests(unittest.TestCase):
+    def setUp(self):
+        import admin_store as st
+        self.d = Path(tempfile.mkdtemp())
+        self.cat = menu.load(HERE / "catalog.json")
+        self.st = st
+        a = st.empty()
+        st.accept_invite(a, st.new_invite(a, ["0.0.0"], 1), 7, "المشرف")
+        st.save(self.d / "admin.json", a)
+        self.sent = []
+        self.ctx = {"owner": 1, "cat": self.cat, "admin_path": self.d / "admin.json", "data_path": self.d / "admin.json",
+                    "lectures_path": self.d / "lectures_extra.json", "owner_name": "المعد", "data_dir": self.d,
+                    "bot_username": "b"}
+        self.ctx["full_cat"] = self.cat
+
+    def run_flow(self, uid, steps):
+        import asyncio, sup
+        sent = self.sent
+        ud = {}
+        ctxo = type("C", (), {"user_data": ud, "bot": type("B", (), {"send_message": staticmethod(self._send)})()})()
+
+        class Q:
+            def __init__(s, data): s.data = data; s.from_user = type("U", (), {"id": uid})()
+            async def edit_message_text(s, text, reply_markup=None): sent.append(text)
+            async def answer(s, *a, **k): sent.append("ANS " + str(a))
+
+        class M:
+            def __init__(s, text=None, doc=None): s.text = text; s.document = doc
+            async def reply_text(s, text, reply_markup=None): sent.append(text)
+
+        async def go():
+            for kind, val in steps:
+                if kind == "cb":
+                    up = type("U", (), {"callback_query": Q(val)})()
+                    await sup.handle(up, ctxo, self.ctx)
+                elif kind == "doc":
+                    up = type("U", (), {"message": M(doc=val), "effective_user": type("E", (), {"id": uid})()})()
+                    await sup.on_message(up, ctxo, self.ctx)
+                else:
+                    up = type("U", (), {"message": M(text=val), "effective_user": type("E", (), {"id": uid})()})()
+                    await sup.on_message(up, ctxo, self.ctx)
+        asyncio.run(go())
+        return ud
+
+    async def _send(self, chat, text, reply_markup=None):
+        self.sent.append(("OWNER", text))
+
+    def steps_add(self, no="2"):
+        pdf = type("D", (), {"mime_type": "application/pdf", "file_size": 1000, "file_id": "FID"})()
+        return [("cb", "s:a"), ("cb", "s:y:0.0.0"), ("cb", "s:e:0.0.0:0"), ("cb", "s:q:0.0.0:0:0"), ("cb", "s:z:0.0.0:0:0:0"),
+                ("doc", pdf), ("text", no), ("text", "عنوان"), ("text", "د. فلان"), ("cb", "s:t:online"), ("cb", "s:p")]
+
+    def test_supervisor_publish_live(self):
+        import lectures_store as ls
+        self.run_flow(7, self.steps_add())
+        items = ls.load(self.d / "lectures_extra.json")["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual((items[0]["status"], items[0]["by"], items[0]["tg_file_id"]), ("live", "المشرف", "FID"))
+        merged = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
+        self.assertEqual(len(merged["lectures"]["calc1"]), 2)
+        self.assertEqual(len(self.cat["lectures"]["calc1"]), 1)   # base untouched
+        view = menu.build_view(merged, [0, 0, 0, 0, 0, 0])
+        self.assertEqual(len(view["entries"]), 2)
+
+    def test_review_mode_pending_then_approve_undo(self):
+        import lectures_store as ls
+        a = self.st.load(self.d / "admin.json"); self.st.toggle_review(a, 1); self.st.save(self.d / "admin.json", a)
+        self.run_flow(7, self.steps_add())
+        d = ls.load(self.d / "lectures_extra.json")
+        self.assertEqual(d["items"][0]["status"], "pending")
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)   # not visible yet
+        self.assertTrue(any(isinstance(s, tuple) for s in self.sent))          # owner notified
+        lid = d["items"][0]["id"]
+        self.run_flow(1, [("cb", f"s:k:{lid}")])
+        d = ls.load(self.d / "lectures_extra.json")
+        self.assertEqual(d["items"][0]["status"], "live")
+        self.run_flow(1, [("cb", "s:U")])
+        self.assertEqual(ls.load(self.d / "lectures_extra.json")["items"][0]["status"], "pending")
+
+    def test_rules(self):
+        import lectures_store as ls
+        self.run_flow(99, [("cb", "s:a")])                       # stranger
+        self.assertTrue(any("غير مسموح" in str(s) for s in self.sent))
+        self.run_flow(7, self.steps_add("1"))                    # duplicates base lecture 1 online
+        self.assertEqual(ls.load(self.d / "lectures_extra.json")["items"], [])
+        self.run_flow(7, self.steps_add("3"))
+        lid = ls.load(self.d / "lectures_extra.json")["items"][0]["id"]
+        self.run_flow(7, [("cb", f"s:u:{lid}")])                 # pause
+        d = ls.load(self.d / "lectures_extra.json")
+        self.assertEqual(d["items"][0]["status"], "paused")
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)
+        self.run_flow(7, [("cb", f"s:n:{lid}"), ("text", "5")])
+        self.run_flow(7, [("cb", f"s:R:{lid}")])
+        self.assertEqual(ls.load(self.d / "lectures_extra.json")["items"], [])
+        self.run_flow(7, [("cb", "s:a")])
+        b = self.st.load(self.d / "admin.json"); self.st.toggle_perm(b, 7, "add", 1); self.st.save(self.d / "admin.json", b)
+        self.sent.clear(); self.run_flow(7, [("cb", "s:a")])
+        self.assertTrue(any("صلاحية" in str(s) for s in self.sent))
+
+    def test_non_pdf_and_bad_number(self):
+        doc = type("D", (), {"mime_type": "image/png", "file_size": 1, "file_id": "x"})()
+        ud = self.run_flow(7, self.steps_add()[:5] + [("doc", doc)])
+        self.assertEqual(ud["add"]["step"], "file")
+        pdf = type("D", (), {"mime_type": "application/pdf", "file_size": 1, "file_id": "x"})()
+        ud = self.run_flow(7, self.steps_add()[:5] + [("doc", pdf), ("text", "abc")])
+        self.assertEqual(ud["add"]["step"], "no")
+
+
 class OwnerTests(unittest.TestCase):
     class U:
         def __init__(self, uid):
