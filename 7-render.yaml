@@ -1,0 +1,16 @@
+# نشر مجاني على Render بدون بطاقة: New > Blueprint واربط مستودع GitHub،
+# ويقرأ Render هذا الملف. أضف BOT_TOKEN في Environment (وليس في الكود).
+services:
+  - type: web
+    name: tg-lectures-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: ADMIN_ID
+        sync: false
+      - key: WEBHOOK_URL
+        sync: false
