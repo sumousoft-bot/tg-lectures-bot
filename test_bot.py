@@ -515,6 +515,24 @@ class KindTests(LectureFlowTests):
         self.assertTrue(ls.duplicate(self.cat, d, items[0]["sid"], 6, "online", kind="summary"))
         self.assertFalse(ls.duplicate(self.cat, d, items[0]["sid"], 7, "online", kind="summary"))
 
+    def test_one_button_per_number_and_choice(self):
+        import lectures_store as ls, menu
+        for suffix in ("", ":summary", ":original"):
+            steps = self.steps_add("6")
+            steps = [(k, v.replace("s:t:online", "s:t:online" + suffix) if k == "cb" else v) for k, v in steps]
+            self.run_flow(7, steps)
+        cat = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
+        path = [0, 0, 0, 0, 0, 0]
+        view = menu.build_view(cat, path)
+        self.assertEqual(len(view["entries"]), 2)                # lecture 1 (old) and lecture 6 (3 kinds), one button each
+        g = menu.resolve_group(cat, view["entries"][1][1])[1]
+        self.assertEqual([menu.kind_of(l) for l in g], ["full", "summary", "original"])
+        ch = menu.choice_entries(g, view["entries"][1][1])
+        self.assertEqual([l for l, _ in ch], ["المحاضرة", "الملخص", "الأصل", "📦 الكل"])
+        for _, p in ch:
+            self.assertLessEqual(len(menu.encode(p).encode()), 64)
+        self.assertEqual(len(menu.resolve_group(cat, view["entries"][0][1])[1]), 1)   # single kind: sent directly
+
     def test_old_lectures_unchanged(self):
         import menu
         lec = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "عبد الله مبارك"}

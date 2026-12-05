@@ -118,18 +118,46 @@ def lectures_of(cat, subject_id):
     return lecs
 
 
-def resolve_lecture(cat, indices):
-    """Index path of length 7 -> (subject_name, lecture dict) or None."""
+def groups_of(cat, subject_id):
+    """Lectures of a subject, one group per (number, type): [full, summary, original] as available."""
+    out, index = [], {}
+    for l in lectures_of(cat, subject_id):
+        key = (l.get("no"), l.get("type"))
+        if key not in index:
+            index[key] = len(out)
+            out.append([])
+        out[index[key]].append(l)
+    return out
+
+
+def resolve_group(cat, indices):
+    """Index path of length 7 -> (subject_name, [lectures of that number]) or None."""
     if len(indices) != LECTURES_DEPTH + 1:
         return None
     sids = _subject_ids(cat, indices)
-    si, li = indices[SUBJECTS_DEPTH], indices[LECTURES_DEPTH]
+    si, gi = indices[SUBJECTS_DEPTH], indices[LECTURES_DEPTH]
     if not isinstance(si, int) or si < 0 or si >= len(sids):
         return None
-    lecs = lectures_of(cat, sids[si])
-    if not isinstance(li, int) or li < 0 or li >= len(lecs):
+    groups = groups_of(cat, sids[si])
+    if not isinstance(gi, int) or gi < 0 or gi >= len(groups):
         return None
-    return cat["subjects"][sids[si]]["name"], lecs[li]
+    return cat["subjects"][sids[si]]["name"], groups[gi]
+
+
+def resolve_lecture(cat, indices):
+    """Path of length 7 -> (subject_name, first lecture of the group) or None."""
+    g = resolve_group(cat, indices)
+    return (g[0], g[1][0]) if g else None
+
+
+SHORT_KINDS = {"full": "المحاضرة", "summary": "الملخص", "original": "الأصل"}
+
+
+def choice_entries(group, path):
+    """Buttons for a lecture number that has several kinds: each kind, then "all"."""
+    entries = [(SHORT_KINDS[kind_of(l)], path + [i]) for i, l in enumerate(group)]
+    entries.append(("📦 الكل", path + [len(group)]))
+    return entries
 
 
 def is_open(cat, indices):
@@ -197,11 +225,11 @@ def build_view(cat, indices):
     si = indices[SUBJECTS_DEPTH]
     if si < 0 or si >= len(sids):
         return empty
-    lecs = lectures_of(cat, sids[si])
-    if not lecs:
+    groups = groups_of(cat, sids[si])
+    if not groups:
         return empty
     return {"kind": "lectures", "path": indices,
-            "entries": [(lecture_label(l), indices + [i]) for i, l in enumerate(lecs)], "back": back}
+            "entries": [(lecture_label(g[0]), indices + [i]) for i, g in enumerate(groups)], "back": back}
 
 
 def encode(path):

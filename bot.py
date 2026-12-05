@@ -307,6 +307,21 @@ async def on_doc(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await sup.on_message(update, context, admin_ctx(context))
 
 
+async def send_lecture(message, subject, lec, sid):
+    """Send one file. Returns False if it is missing."""
+    stats.download(f"{sid}:{lec['no']}:{lec.get('type', '')}" + (":" + lec["kind"] if lec.get("kind") else ""))
+    if lec.get("tg_file_id"):
+        await message.reply_document(document=lec["tg_file_id"], caption=menu.lecture_caption(subject, lec))
+        return True
+    pdf = BASE / lec["file"] if lec.get("file") else None
+    if not pdf or not pdf.is_file():
+        return False
+    with pdf.open("rb") as fh:
+        await message.reply_document(document=fh, filename=menu.lecture_filename(lec),
+                                     caption=menu.lecture_caption(subject, lec))
+    return True
+
+
 async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     data = query.data or ""
@@ -339,22 +354,35 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         path = menu.decode(data)
     if path is None:
         return
-    if len(path) == menu.LECTURES_DEPTH + 1:
-        found = menu.resolve_lecture(cat, path)
-        lec_ = found[1] if found else None
-        if found:
-            stats.download(f"{menu._subject_ids(cat, path)[path[5]]}:{lec_['no']}:{lec_.get('type', '')}" + (":" + lec_["kind"] if lec_.get("kind") else ""))
-        if lec_ and lec_.get("tg_file_id"):
-            await query.message.reply_document(document=lec_["tg_file_id"], caption=menu.lecture_caption(found[0], lec_))
-            return
-        pdf = (BASE / found[1]["file"]) if found else None
-        if not found or not pdf.is_file():
+    if len(path) in (menu.LECTURES_DEPTH + 1, menu.LECTURES_DEPTH + 2):
+        found = menu.resolve_group(cat, path[:menu.LECTURES_DEPTH + 1])
+        if not found:
             await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
             return
-        subject, lec = found
-        with pdf.open("rb") as fh:
-            await query.message.reply_document(
-                document=fh, filename=menu.lecture_filename(lec), caption=menu.lecture_caption(subject, lec))
+        subject, group = found
+        if len(path) == menu.LECTURES_DEPTH + 1:
+            if len(group) > 1:  # several kinds for this number: let the student pick
+                rows = [[InlineKeyboardButton(label, callback_data=menu.encode(p))]
+                        for label, p in menu.choice_entries(group, path)]
+                rows.append([InlineKeyboardButton("🔙 رجوع", callback_data=menu.encode(path[:-1])),
+                             InlineKeyboardButton("🏠 الرئيسية", callback_data=menu.encode([]))])
+                await query.edit_message_text(menu.lecture_label(group[0]) + "\n\nماذا تريد؟",
+                                              reply_markup=InlineKeyboardMarkup(rows))
+                return
+            todo = group
+        else:
+            k = path[-1]
+            if k == len(group):
+                todo = group
+            elif 0 <= k < len(group):
+                todo = [group[k]]
+            else:
+                return
+        sid = menu._subject_ids(cat, path)[path[5]]
+        for lec_ in todo:
+            if not await send_lecture(query.message, subject, lec_, sid):
+                await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
+                return
         return
     view = menu.build_view(cat, path)
     if len(path) == 3:
