@@ -383,6 +383,42 @@ class LectureFlowTests(unittest.TestCase):
         self.assertEqual(ud["add"]["step"], "no")
 
 
+class SpeedTests(unittest.TestCase):
+    def test_last_choice_deferred_write_and_flush(self):
+        d = Path(tempfile.mkdtemp())
+        old = (bot.DATA_DIR, bot.LAST_FILE, bot._LAST, bot._LAST_DIRTY)
+        try:
+            bot.DATA_DIR, bot.LAST_FILE, bot._LAST, bot._LAST_DIRTY = d, d / "last_choice.json", None, False
+            bot.save_last(5, [0, 0])
+            self.assertFalse(bot.LAST_FILE.exists())          # no disk write per tap
+            self.assertEqual(bot.load_last()["5"], [0, 0])    # but served from memory
+            bot.flush_last()
+            self.assertEqual(json.loads(bot.LAST_FILE.read_text())["5"], [0, 0])
+            bot.flush_last()                                   # nothing dirty: no-op
+        finally:
+            bot.DATA_DIR, bot.LAST_FILE, bot._LAST, bot._LAST_DIRTY = old
+
+    def test_catalog_cache_reloads_on_change(self):
+        import lectures_store as ls
+        d = Path(tempfile.mkdtemp())
+        old = bot.DATA_DIR
+        try:
+            bot.DATA_DIR = d
+            bot._CAT.clear()
+            c1 = bot.catalog()
+            self.assertIs(bot.catalog(), c1)                   # same object: no re-read
+            data = ls.empty()
+            ls.add(data, {"sid": "calc1", "no": 9, "type": "online", "title": "t", "doctor": "d", "by": "b",
+                          "tg_file_id": "F", "added_by": 1, "status": "live"})
+            ls.save(d / "lectures_extra.json", data)
+            c2 = bot.catalog()
+            self.assertIsNot(c2, c1)
+            self.assertEqual(len(c2["lectures"]["calc1"]), len(c1["lectures"]["calc1"]) + 1)
+        finally:
+            bot.DATA_DIR = old
+            bot._CAT.clear()
+
+
 class OwnerTests(unittest.TestCase):
     class U:
         def __init__(self, uid):

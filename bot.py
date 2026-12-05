@@ -12,6 +12,7 @@ import html
 import json
 import logging
 import os
+import time
 from pathlib import Path
 
 from telegram.constants import ParseMode
@@ -51,25 +52,49 @@ DATA_DIR = Path(os.environ.get("DATA_DIR") or "/tmp/lectures_bot_data")
 LAST_FILE = DATA_DIR / "last_choice.json"
 
 
+_LAST = None        # user id -> last path, kept in memory
+_LAST_DIRTY = False  # written to disk by flush_last() every few seconds, not on every tap
+
+
 def load_last():
-    try:
-        return json.loads(LAST_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
+    global _LAST
+    if _LAST is None:
+        try:
+            _LAST = json.loads(LAST_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            _LAST = {}
+    return _LAST
 
 
 def save_last(user_id, path):
+    global _LAST_DIRTY
     data = load_last()
     if data.get(str(user_id)) == path:
         return
     data[str(user_id)] = path
+    _LAST_DIRTY = True
+
+
+def flush_last():
+    """Write the last-choice map if it changed. Called by a timer and at shutdown."""
+    global _LAST_DIRTY
+    if not _LAST_DIRTY or _LAST is None:
+        return
+    _LAST_DIRTY = False
     try:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         tmp = LAST_FILE.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.write_text(json.dumps(_LAST), encoding="utf-8")
         tmp.replace(LAST_FILE)
     except OSError as exc:
+        _LAST_DIRTY = True
         logging.getLogger("last").warning("could not save last choice (%s)", type(exc).__name__)
+
+
+async def flush_loop():
+    while True:
+        await asyncio.sleep(20)
+        flush_last()
 
 
 def last_path(cat, user_id):
@@ -81,13 +106,39 @@ def last_path(cat, user_id):
     return path
 
 
+_CAT = {}  # file path -> ((mtime_ns, size), parsed). Re-read only when the file changes.
+
+
+def _stamp(path):
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 def base_catalog():
-    return menu.load(CATALOG)  # read per request: small file, always current
+    key = _stamp(CATALOG)
+    hit = _CAT.get("base")
+    if hit and hit[0] == key:
+        return hit[1]
+    value = menu.load(CATALOG)
+    _CAT["base"] = (key, value)
+    _CAT.pop("merged", None)
+    return value
 
 
 def catalog():
-    """Base catalog plus live lectures added from Telegram (volume)."""
-    return lectures_store.merge(base_catalog(), lectures_store.load(DATA_DIR / "lectures_extra.json"))
+    """Base catalog plus live lectures added from Telegram (volume). Cached until a file changes."""
+    base = base_catalog()
+    extra_path = DATA_DIR / "lectures_extra.json"
+    key = (_CAT["base"][0], _stamp(extra_path))
+    hit = _CAT.get("merged")
+    if hit and hit[0] == key:
+        return hit[1]
+    value = lectures_store.merge(base, lectures_store.load(extra_path))
+    _CAT["merged"] = (key, value)
+    return value
 
 
 def owner_id():
@@ -213,7 +264,8 @@ async def feedback_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """A private text counts as a note only right after the student tapped the feedback button."""
-    if update.message is not None and await sup.on_message(update, context, admin_ctx(context)):
+    if (context.user_data.get("add") or context.user_data.get("renum")) and update.message is not None \
+            and await sup.on_message(update, context, admin_ctx(context)):
         return
     if not context.user_data.get("fb") or update.message is None or not update.message.text:
         return
@@ -232,6 +284,9 @@ async def on_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         logging.getLogger("feedback").warning("could not forward a note (%s)", type(exc).__name__)
         await update.message.reply_text(feedback.NOT_READY)
         return
+    if len(FEEDBACK_HISTORY) > 2000:  # keep memory small: drop users whose notes are all older than an hour
+        for uid_ in [u for u, ts in FEEDBACK_HISTORY.items() if not ts or time.time() - ts[-1] > 3600]:
+            del FEEDBACK_HISTORY[uid_]
     feedback.record(FEEDBACK_HISTORY, user.id)
     context.user_data.pop("fb", None)
     await update.message.reply_text(feedback.THANKS)
@@ -306,12 +361,21 @@ async def on_error(update, context):
 async def startup(app):
     await post_init(app)
     app.bot_data["backup_task"] = asyncio.create_task(admin.nightly_backup(app, DATA_DIR, owner_id()))
+    app.bot_data["flush_task"] = asyncio.create_task(flush_loop())
+
+
+async def shutdown(app):
+    for name in ("backup_task", "flush_task"):
+        task = app.bot_data.get(name)
+        if task:
+            task.cancel()
+    flush_last()
 
 
 def main():
     if not TOKEN:
         raise SystemExit("BOT_TOKEN is not set. Put it in the environment or a hosting secret, never in code.")
-    app = Application.builder().token(TOKEN).post_init(startup).build()
+    app = Application.builder().token(TOKEN).post_init(startup).post_shutdown(shutdown).build()
     app.add_handler(CommandHandler("start", start))
     app.add_error_handler(on_error)
     app.add_handler(CommandHandler("id", my_id))
