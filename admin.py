@@ -58,7 +58,7 @@ def _lec_name(cat, key):
     no, _, rest = rest.partition(":")
     typ, _, kind = rest.partition(":")
     name = cat.get("subjects", {}).get(sid, {}).get("name", sid)
-    pre = {"summary": "ملخص محاضرة", "original": "المحاضرة الأصل"}.get(kind, "محاضرة")
+    pre = {"summary": "ملخص محاضرة", "original": "المحاضرة الأصل", "exam": "نموذج امتحان", "extra": "مادة مهمة"}.get(kind, "محاضرة")
     return f"{name} - {pre} {no} ({menu_types.get(typ, typ)})"
 
 

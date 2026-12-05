@@ -27,7 +27,12 @@ SOON_DATA = "x"
 TYPES = {"online": "أونلاين", "inperson": "حضوري"}
 _TYPE_ORDER = {"online": 0, "inperson": 1}
 # kind: what the file is. No "kind" field means the prepared full lecture (all older lectures).
-KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "original": "المحاضرة الأصل"}
+KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "original": "المحاضرة الأصل",
+         "exam": "نموذج امتحان", "extra": "مادة مهمة"}
+# Files of these kinds are not lectures: each has its own section button inside the subject.
+SECTIONS = {"exam": "📝 نماذج الامتحانات", "extra": "📎 مواد مهمة أخرى"}
+SECTION_INDEX = {-1: "exam", -2: "extra"}   # last number of a menu path (callback) that opens a section
+SECTION_PATH = {v: k for k, v in SECTION_INDEX.items()}
 KIND_ORDER = {"full": 0, "summary": 1, "original": 2}
 
 
@@ -55,15 +60,22 @@ def lecture_number_type(lec):
     return f"{lec['no']} ({type_ar(lec)})"
 
 
+def _doc(lec):
+    d = (lec.get("doctor") or "").strip()
+    return "" if d in ("-", "—", ".") else d
+
+
 def kind_name(lec):
+    if kind_of(lec) in SECTIONS:
+        return f"{KINDS[kind_of(lec)]} {lec['no']}"
     return KINDS[kind_of(lec)] + " " + lecture_number_type(lec)
 
 
 def lecture_label(lec):
     """Button text: kind name + number, type, title, doctor."""
     parts = [kind_name(lec), lec.get("title", "")]
-    if lec.get("doctor"):
-        parts.append(lec["doctor"])
+    if _doc(lec):
+        parts.append(_doc(lec))
     return " - ".join(p for p in parts if p)
 
 
@@ -71,8 +83,8 @@ def lecture_filename(lec):
     """File name the student receives:
     "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
     parts = [kind_name(lec), lec.get("title", "")]
-    if lec.get("doctor"):
-        parts.append(lec["doctor"])
+    if _doc(lec):
+        parts.append(_doc(lec))
     if lec.get("by") and kind_of(lec) != "original":
         parts.append("إعداد " + lec["by"])
     name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
@@ -82,11 +94,11 @@ def lecture_filename(lec):
 def lecture_caption(subject_name, lec):
     lines = [
         f"📚 المادة: {subject_name}",
-        f"🔢 {KINDS[kind_of(lec)]}: {lecture_number_type(lec)}",
+        f"🔢 {KINDS[kind_of(lec)]}: {lec['no'] if kind_of(lec) in SECTIONS else lecture_number_type(lec)}",
     ]
     if lec.get("title"):
         lines.append(f"📝 العنوان: {lec['title']}")
-    if lec.get("doctor"):
+    if _doc(lec):
         lines.append(f"👨‍🏫 الدكتور: {lec['doctor']}")
     if lec.get("by") and kind_of(lec) != "original":
         lines.append(f"✍️ إعداد {lec['by']}")
@@ -116,9 +128,34 @@ def _subject_ids(cat, indices):
 
 
 def lectures_of(cat, subject_id):
-    lecs = [l for l in cat.get("lectures", {}).get(subject_id, []) if ENABLE_ORIGINAL or l.get("kind") != "original"]
+    lecs = [l for l in cat.get("lectures", {}).get(subject_id, [])
+            if l.get("kind") not in SECTIONS and (ENABLE_ORIGINAL or l.get("kind") != "original")]
     lecs.sort(key=lambda l: (l.get("no", 0), _TYPE_ORDER.get(l.get("type"), 0), KIND_ORDER[kind_of(l)]))
     return lecs
+
+
+def section_items(cat, subject_id, key):
+    """Files of one section (exam / extra) of a subject, by number."""
+    items = [l for l in cat.get("lectures", {}).get(subject_id, []) if l.get("kind") == key]
+    return sorted(items, key=lambda l: (l.get("no", 0), l.get("title", "")))
+
+
+def section_entries(cat, subject_id, path):
+    """One button per section that has files."""
+    return [(SECTIONS[k], path + [SECTION_PATH[k]]) for k in SECTIONS if section_items(cat, subject_id, k)]
+
+
+def resolve_section(cat, indices):
+    """Path [.. subject, -1|-2] -> (subject_name, section_name, items) or None."""
+    if len(indices) != LECTURES_DEPTH + 1 or indices[LECTURES_DEPTH] not in SECTION_INDEX:
+        return None
+    sids = _subject_ids(cat, indices)
+    si = indices[SUBJECTS_DEPTH]
+    if not isinstance(si, int) or not 0 <= si < len(sids):
+        return None
+    key = SECTION_INDEX[indices[LECTURES_DEPTH]]
+    items = section_items(cat, sids[si], key)
+    return (cat["subjects"][sids[si]]["name"], SECTIONS[key], items) if items else None
 
 
 def groups_of(cat, subject_id):
@@ -220,7 +257,7 @@ def build_view(cat, indices):
         entries = []
         for i, s in enumerate(sids):
             name = cat["subjects"][s]["name"]
-            if lectures_of(cat, s):
+            if lectures_of(cat, s) or section_entries(cat, s, []):
                 entries.append((name, indices + [i]))
             else:  # no lectures uploaded yet: visible, not clickable
                 entries.append((f"{name} · {SOON}", None))
@@ -229,10 +266,20 @@ def build_view(cat, indices):
     if si < 0 or si >= len(sids):
         return empty
     groups = groups_of(cat, sids[si])
-    if not groups:
+    entries = [(lecture_label(g[0]), indices + [i]) for i, g in enumerate(groups)]
+    entries += section_entries(cat, sids[si], indices)
+    if not entries:
         return empty
-    return {"kind": "lectures", "path": indices,
-            "entries": [(lecture_label(g[0]), indices + [i]) for i, g in enumerate(groups)], "back": back}
+    return {"kind": "lectures", "path": indices, "entries": entries, "back": back}
+
+
+def section_view(cat, indices):
+    """View of one section: one button per file. None if the path is not a valid section."""
+    found = resolve_section(cat, indices[:LECTURES_DEPTH + 1])
+    if not found:
+        return None
+    return {"kind": "section", "path": list(indices), "title": found[1], "back": list(indices[:LECTURES_DEPTH]),
+            "entries": [(lecture_label(l), list(indices) + [i]) for i, l in enumerate(found[2])]}
 
 
 def encode(path):

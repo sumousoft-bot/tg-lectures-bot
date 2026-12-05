@@ -184,6 +184,8 @@ def view_text(cat, view):
         return head + "لا يوجد محتوى هنا بعد. جرب لاحقا."
     if view["kind"] == "lectures":
         return head + "اختر المحاضرة ويصلك ملفها PDF:"
+    if view["kind"] == "section":
+        return head + view["title"] + "\n\nاختر الملف:"
     if view["kind"] == "subjects":
         return head + "اختر المادة:"
     return head + TITLES.get(len(view["path"]), "اختر:")
@@ -353,6 +355,22 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
     else:
         path = menu.decode(data)
     if path is None:
+        return
+    if len(path) in (menu.LECTURES_DEPTH + 1, menu.LECTURES_DEPTH + 2) and path[menu.LECTURES_DEPTH] < 0:
+        sec = menu.resolve_section(cat, path[:menu.LECTURES_DEPTH + 1])
+        if not sec:
+            await query.edit_message_text("لا يوجد محتوى هنا. حدث القائمة بـ /start")
+            return
+        if len(path) == menu.LECTURES_DEPTH + 1:
+            view = menu.section_view(cat, path)
+            await query.edit_message_text(view_text(cat, view), reply_markup=keyboard(view),
+                                          link_preview_options=NO_PREVIEW)
+            return
+        i = path[-1]
+        if 0 <= i < len(sec[2]):
+            sid = menu._subject_ids(cat, path)[path[5]]
+            if not await send_lecture(query.message, sec[0], sec[2][i], sid):
+                await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
         return
     if len(path) in (menu.LECTURES_DEPTH + 1, menu.LECTURES_DEPTH + 2):
         found = menu.resolve_group(cat, path[:menu.LECTURES_DEPTH + 1])

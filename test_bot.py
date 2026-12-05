@@ -556,6 +556,43 @@ class KindTests(LectureFlowTests):
         self.assertIn("🔢 ملخص المحاضرة", menu.lecture_caption("م", {**lec, "kind": "summary"}))
 
 
+class SectionTests(unittest.TestCase):
+    def cat(self):
+        c = menu.load("catalog.json")
+        c["lectures"]["calc1"] = list(c["lectures"]["calc1"]) + [
+            {"no": 1, "type": "online", "kind": "exam", "title": "نموذج 2025", "doctor": "-", "by": "ب", "tg_file_id": "E1"},
+            {"no": 2, "type": "online", "kind": "exam", "title": "نموذج 2026", "doctor": "-", "by": "ب", "tg_file_id": "E2"},
+            {"no": 1, "type": "online", "kind": "extra", "title": "ملاحظات", "doctor": "-", "by": "ب", "tg_file_id": "X1"}]
+        return c
+
+    def test_sections_are_separate_buttons_and_lectures_unchanged(self):
+        c = self.cat()
+        sub = [0, 0, 0, 0, 0, 0]
+        v = menu.build_view(c, sub)
+        labels = [l for l, _ in v["entries"]]
+        self.assertTrue(labels[0].startswith("المحاضرة 1"))             # the lecture button is still first, unchanged
+        self.assertEqual(labels[1:], ["📝 نماذج الامتحانات", "📎 مواد مهمة أخرى"])
+        self.assertEqual(len(menu.groups_of(c, "calc1")), 1)             # sections never mix into the lecture list
+        sv = menu.section_view(c, v["entries"][1][1])
+        self.assertEqual(len(sv["entries"]), 2)
+        self.assertEqual(sv["back"], sub)
+        for _, p in sv["entries"]:
+            self.assertLessEqual(len(menu.encode(p).encode()), 64)
+
+    def test_subject_with_only_sections_is_clickable_and_empty_ones_stay_soon(self):
+        c = self.cat()
+        c["lectures"]["calc1"] = [l for l in c["lectures"]["calc1"] if l.get("kind")]
+        v = menu.build_view(c, [0, 0, 0, 0, 0])
+        self.assertIsNotNone(v["entries"][0][1])
+        v2 = menu.build_view(c, [0, 0, 0, 0, 0, 0])
+        self.assertEqual(len(v2["entries"]), 2)
+
+    def test_no_sections_means_no_extra_buttons(self):
+        c = menu.load("catalog.json")
+        v = menu.build_view(c, [0, 0, 0, 0, 0, 0])
+        self.assertEqual(len(v["entries"]), len(menu.groups_of(c, "calc1")))
+
+
 class StatsTests(unittest.TestCase):
     def setUp(self):
         import stats, tempfile, pathlib

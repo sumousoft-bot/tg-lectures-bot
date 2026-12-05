@@ -45,7 +45,7 @@ def home_rows(owner, uid, pending_count=0):
 
 def lec_title(x):
     st = {"live": "", "paused": " ⏸", "pending": " 🕓"}.get(x["status"], "")
-    k = "" if menu.kind_of(x) == "full" else {"summary": "ملخص ", "original": "الأصل "}[menu.kind_of(x)]
+    k = "" if menu.kind_of(x) == "full" else {"summary": "ملخص ", "original": "الأصل ", "exam": "نموذج ", "extra": "مادة "}[menu.kind_of(x)]
     return f"{k}{x['no']} ({menu.TYPES.get(x['type'], '')}) {x['title']}{st}"
 
 
@@ -138,7 +138,7 @@ async def handle(update, context, ctx):
         ud["add"] = {"sid": sids[n], "step": "file", "spec": p[2], "lv": int(p[3]), "sem": int(p[4])}
         await show(f"المادة: {cat['subjects'][sids[n]]['name']}\n\n{STEP_PROMPTS['file']}", [cancel_row()])
     elif act == "t" and len(p) > 2 and ud.get("add", {}).get("step") == "type" and p[2] in menu.TYPES \
-            and (len(p) < 4 or p[3] == "summary" or (p[3] == "original" and menu.ENABLE_ORIGINAL)):
+            and (len(p) < 4 or p[3] == "summary" or p[3] in ("exam", "extra") or (p[3] == "original" and menu.ENABLE_ORIGINAL)):
         ud["add"]["type"] = p[2]
         ud["add"]["kind"] = p[3] if len(p) > 3 else "full"
         ud["add"]["step"] = "preview"
@@ -381,6 +381,7 @@ async def on_message(update, context, ctx):
         await msg.reply_text("ماذا ترفع؟ (النوع والملف):", reply_markup=Markup([
             [Btn("المحاضرة أونلاين", callback_data="s:t:online"), Btn("المحاضرة حضوري", callback_data="s:t:inperson")],
             [Btn("ملخص أونلاين", callback_data="s:t:online:summary"), Btn("ملخص حضوري", callback_data="s:t:inperson:summary")],
+            [Btn("📝 نموذج امتحان", callback_data="s:t:online:exam"), Btn("📎 مادة مهمة", callback_data="s:t:online:extra")],
             *([[Btn("الأصل أونلاين", callback_data="s:t:online:original"),
                 Btn("الأصل حضوري", callback_data="s:t:inperson:original")]] if menu.ENABLE_ORIGINAL else []),
             cancel_row()]))
