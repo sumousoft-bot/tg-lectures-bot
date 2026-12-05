@@ -1,0 +1,48 @@
+"""Sets the bot's public profile (name, description, commands) in Arabic on startup.
+
+Runs from post_init. Only sets a field when it differs, to stay inside Telegram's
+rate limits. Never logs the token.
+"""
+import logging
+
+from telegram import BotCommand
+
+log = logging.getLogger("profile")
+
+NAME = "محاضرات جامعة تعز"
+SHORT = "ملخصات محاضرات جامعة تعز، كلية العلوم التطبيقية، مرتبة بالتخصص والمستوى والمادة."
+DESCRIPTION = (
+    "🎓 جامعة تعز، كلية العلوم التطبيقية\n"
+    "🛡 الأمن السيبراني، 2026-2027، الفصل الأول\n\n"
+    "محاضرات مرتبة بالتخصص والمستوى والمادة.\n"
+    "اضغط ابدأ، اختر المادة، واستلم ملخص المحاضرة بصيغة PDF.\n\n"
+    "إعداد: عبدالله مبارك."
+)
+COMMANDS = [
+    BotCommand("start", "القائمة الرئيسية للمحاضرات"),
+    BotCommand("id", "اعرض رقمك في تليجرام"),
+]
+
+
+async def _safe(label, coro):
+    try:
+        await coro
+    except Exception as exc:  # profile is cosmetic; never stop the bot for it
+        log.warning("profile step failed: %s (%s)", label, type(exc).__name__)
+
+
+async def post_init(app):
+    bot = app.bot
+    for lang in (None, "ar"):
+        kw = {"language_code": lang} if lang else {}
+        cur = await bot.get_my_name(**kw)
+        if cur.name != NAME:
+            await _safe("name", bot.set_my_name(NAME, **kw))
+        cur = await bot.get_my_short_description(**kw)
+        if cur.short_description != SHORT:
+            await _safe("short", bot.set_my_short_description(SHORT, **kw))
+        cur = await bot.get_my_description(**kw)
+        if cur.description != DESCRIPTION:
+            await _safe("description", bot.set_my_description(DESCRIPTION, **kw))
+        await _safe("commands", bot.set_my_commands(COMMANDS, **kw))
+    log.info("profile set")
