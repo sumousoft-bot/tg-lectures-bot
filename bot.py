@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from telegram.constants import ParseMode
+from telegram.error import BadRequest
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, Update
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,
                           MessageHandler, filters)
@@ -271,6 +272,14 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                   link_preview_options=NO_PREVIEW)
 
 
+async def on_error(update, context):
+    """Double taps give harmless BadRequests ("not modified", "query too old"). Log everything else briefly."""
+    err = context.error
+    if isinstance(err, BadRequest) and ("not modified" in str(err) or "too old" in str(err)):
+        return
+    logging.getLogger("bot").warning("handler error: %s", type(err).__name__)
+
+
 async def startup(app):
     await post_init(app)
     app.bot_data["backup_task"] = asyncio.create_task(admin.nightly_backup(app, DATA_DIR, owner_id()))
@@ -281,6 +290,7 @@ def main():
         raise SystemExit("BOT_TOKEN is not set. Put it in the environment or a hosting secret, never in code.")
     app = Application.builder().token(TOKEN).post_init(startup).build()
     app.add_handler(CommandHandler("start", start))
+    app.add_error_handler(on_error)
     app.add_handler(CommandHandler("id", my_id))
     app.add_handler(CommandHandler("stats", stats_cmd))
     app.add_handler(CommandHandler("admin", admin_cmd, filters.ChatType.PRIVATE))
