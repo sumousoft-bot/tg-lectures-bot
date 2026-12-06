@@ -29,10 +29,12 @@ TYPES = {"online": "أونلاين", "inperson": "حضوري"}
 _TYPE_ORDER = {"online": 0, "inperson": 1}
 # kind: what the file is. No "kind" field means the prepared full lecture (all older lectures).
 KINDS = {"full": "المحاضرة", "summary": "ملخص المحاضرة", "original": "المحاضرة الأصل",
-         "exam": "نموذج امتحان", "extra": "مادة مهمة", "exercise": "تمارين", "booklet": "ملزمة"}
+         "exam": "نموذج امتحان", "extra": "مادة مهمة", "exercise": "تمارين", "booklet": "ملزمة",
+         "audio": "🎧 تسجيل صوتي"}
 # Files of these kinds are not lectures: each has its own section button inside the subject.
-SECTIONS = {"exam": "📝 نماذج الامتحانات", "extra": "📎 مواد مهمة أخرى", "exercise": "✏️ تمارين", "booklet": "📖 الملزمة"}
-SECTION_INDEX = {-1: "exam", -2: "extra", -3: "exercise", -4: "booklet"}   # last number of a menu path (callback) that opens a section
+SECTIONS = {"exam": "📝 نماذج الامتحانات", "extra": "📎 مواد مهمة أخرى", "exercise": "✏️ تمارين", "booklet": "📖 الملزمة",
+            "audio": "🎧 الصوتيات"}
+SECTION_INDEX = {-1: "exam", -2: "extra", -3: "exercise", -4: "booklet", -5: "audio"}   # last number of a menu path (callback) that opens a section
 SECTION_PATH = {v: k for k, v in SECTION_INDEX.items()}
 KIND_ORDER = {"full": 0, "summary": 1, "original": 2}
 
@@ -70,6 +72,8 @@ def _doc(lec):
 
 def kind_name(lec):
     if kind_of(lec) in SECTIONS:
+        if lec["no"] >= 90:   # book/booklet sets carry no lecture number
+            return KINDS[kind_of(lec)]
         return f"{KINDS[kind_of(lec)]} {lec['no']}"
     return KINDS[kind_of(lec)] + " " + lecture_number_type(lec)
 
@@ -97,7 +101,8 @@ def lecture_filename(lec):
 def lecture_caption(subject_name, lec):
     lines = [
         f"📚 المادة: {subject_name}",
-        f"🔢 {KINDS[kind_of(lec)]}: {lec['no'] if kind_of(lec) in SECTIONS else lecture_number_type(lec)}",
+        f"🔢 {KINDS[kind_of(lec)]}" + (f": {lec['no'] if kind_of(lec) in SECTIONS else lecture_number_type(lec)}"
+                                       if not (kind_of(lec) in SECTIONS and lec['no'] >= 90) else ""),
     ]
     if lec.get("title"):
         lines.append(f"📝 العنوان: {lec['title']}")

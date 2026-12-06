@@ -773,6 +773,102 @@ class ExerciseSectionTests(unittest.TestCase):
         lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "الطالب عبدالله مبارك"}
         self.assertEqual(menu.kind_name(lec), "تمارين 2")
 
+    def test_exercise_book_set_label(self):
+        lec = {"no": 97, "kind": "exercise", "title": "ملزمة أ.منار (١)", "file": "x.pdf", "by": "الطالب عبدالله مبارك"}
+        self.assertEqual(menu.kind_name(lec), "تمارين")
+
+
+class NumberedListTests(unittest.TestCase):
+    def setUp(self):
+        import menu
+        self.menu = menu
+        self.cat = menu.load(HERE / "catalog.json")
+
+    def test_lectures_view_numbered_text_and_short_buttons(self):
+        import bot
+        view = self.menu.build_view(self.cat, [0, 0, 0, 0, 0, 0])   # calc1
+        text = bot.view_text(self.cat, view)
+        self.assertIn("1. المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير", text)
+        kb = bot.keyboard(view)
+        first = kb.inline_keyboard[0]
+        self.assertEqual([b.text for b in first], ["1"])
+        self.assertNotIn("المحاضرة 1 (أونلاين)", [b.text for r in kb.inline_keyboard for b in r])
+
+    def test_section_view_numbered(self):
+        import bot
+        secs = dict((n, p) for n, p in self.menu.section_entries(self.cat, "calc_2025", [0, 1, 0, 0, 0, 5]))
+        view = self.menu.section_view(self.cat, secs[self.menu.SECTIONS["exercise"]])
+        text = bot.view_text(self.cat, view)
+        self.assertIn("2. تمارين 2 - دفعة 2 أمنار 1 - الفترات والمتباينات", text)
+        self.assertIn("64. ", text)
+        kb = bot.keyboard(view)
+        nums = [b.text for r in kb.inline_keyboard for b in r if b.text.isdigit()]
+        self.assertEqual(len(nums), 64)
+        self.assertEqual(nums[0], "1")
+        self.assertEqual(nums[-1], "64")
+
+    def test_plain_menus_unchanged(self):
+        import bot
+        view = self.menu.build_view(self.cat, [])
+        kb = bot.keyboard(view)
+        self.assertEqual(kb.inline_keyboard[0][0].text, "كلية العلوم التطبيقية")
+        text = bot.view_text(self.cat, view)
+        self.assertNotIn("1. ", text)
+
+    def test_number_buttons_keep_callbacks(self):
+        import bot
+        secs = dict((n, p) for n, p in self.menu.section_entries(self.cat, "calc_2025", [0, 1, 0, 0, 0, 5]))
+        view = self.menu.section_view(self.cat, secs[self.menu.SECTIONS["exercise"]])
+        kb = bot.keyboard(view)
+        first = kb.inline_keyboard[0][0]
+        self.assertEqual(first.callback_data, self.menu.encode(view["entries"][0][1]))
+
+
+class AudioSectionTests(unittest.TestCase):
+    def setUp(self):
+        import menu
+        self.menu = menu
+        c = menu.load(HERE / "catalog.json")
+        c["lectures"]["calc1"] = list(c["lectures"]["calc1"]) + [
+            {"no": 1, "kind": "audio", "title": "الرسالة، أنواعها وشروط الرسالة الإدارية", "by": "الطالب عبدالله مبارك", "file": "a1.ogg"},
+            {"no": 2, "kind": "audio", "title": "نموذج رسالة تأجيل الاختبارات", "by": "الطالب عبدالله مبارك", "file": "a2.ogg"}]
+        self.cat = c
+
+    def test_audio_section_listed_and_hidden_without_audio(self):
+        import menu
+        secs = dict((n, p) for n, p in menu.section_entries(self.cat, "calc1", [0, 0, 0, 0, 0, 0]))
+        self.assertIn("🎧 الصوتيات", secs)
+        plain = menu.load(HERE / "catalog.json")
+        secs2 = dict((n, p) for n, p in menu.section_entries(plain, "calc1", [0, 0, 0, 0, 0, 0]))
+        self.assertNotIn("🎧 الصوتيات", secs2)
+
+    def test_audio_view_and_label(self):
+        secs = dict((n, p) for n, p in self.menu.section_entries(self.cat, "calc1", [0, 0, 0, 0, 0, 0]))
+        view = self.menu.section_view(self.cat, secs["🎧 الصوتيات"])
+        self.assertEqual(view["kind"], "section")
+        self.assertEqual(len(view["entries"]), 2)
+        self.assertEqual(view["entries"][0][0], "🎧 تسجيل صوتي 1 - الرسالة، أنواعها وشروط الرسالة الإدارية")
+
+    def test_audio_not_in_lecture_groups(self):
+        self.assertTrue(all(l.get("kind") != "audio"
+                            for g in self.menu.groups_of(self.cat, "calc1") for l in g))
+
+    def test_send_audio_uses_reply_audio(self):
+        import asyncio, bot
+        sent = {}
+
+        class Msg:
+            async def reply_audio(self, audio=None, filename=None, caption=None, title=None):
+                sent.update(audio=True, filename=filename, caption=caption, title=title)
+            async def reply_document(self, document=None, filename=None, caption=None):
+                sent.update(document=True)
+
+        lec = {"no": 1, "kind": "audio", "title": "تجربة", "by": "الطالب عبدالله مبارك", "tg_file_id": "AID"}
+        ok = asyncio.run(bot.send_lecture(Msg(), "لغة عربية", lec, "arabic"))
+        self.assertTrue(ok)
+        self.assertTrue(sent.get("audio"))
+        self.assertNotIn("document", sent)
+
 
 class BookletSectionTests(unittest.TestCase):
     def setUp(self):
