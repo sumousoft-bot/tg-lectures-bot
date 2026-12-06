@@ -340,10 +340,10 @@ class LectureFlowTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual((items[0]["status"], items[0]["by"], items[0]["tg_file_id"]), ("live", "المشرف", "FID"))
         merged = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
-        self.assertEqual(len(merged["lectures"]["calc1"]), 2)
-        self.assertEqual(len(self.cat["lectures"]["calc1"]), 1)   # base untouched
+        self.assertEqual(len(merged["lectures"]["calc1"]), 4)
+        self.assertEqual(len(self.cat["lectures"]["calc1"]), 3)   # base untouched
         view = menu.build_view(merged, [0, 0, 0, 0, 0, 0])
-        self.assertEqual(len(view["entries"]), 2)
+        self.assertEqual(len(view["entries"]), 3)
 
     def test_review_mode_pending_then_approve_undo(self):
         import lectures_store as ls
@@ -351,7 +351,7 @@ class LectureFlowTests(unittest.TestCase):
         self.run_flow(7, self.steps_add())
         d = ls.load(self.d / "lectures_extra.json")
         self.assertEqual(d["items"][0]["status"], "pending")
-        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)   # not visible yet
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 3)   # not visible yet
         self.assertTrue(any(isinstance(s, tuple) for s in self.sent))          # owner notified
         lid = d["items"][0]["id"]
         self.run_flow(1, [("cb", f"s:k:{lid}")])
@@ -371,7 +371,7 @@ class LectureFlowTests(unittest.TestCase):
         self.run_flow(7, [("cb", f"s:u:{lid}")])                 # pause
         d = ls.load(self.d / "lectures_extra.json")
         self.assertEqual(d["items"][0]["status"], "paused")
-        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 3)
         self.run_flow(7, [("cb", f"s:n:{lid}"), ("text", "5")])
         self.run_flow(7, [("cb", f"s:R:{lid}")])
         self.assertEqual(ls.load(self.d / "lectures_extra.json")["items"], [])
@@ -545,10 +545,10 @@ class KindTests(LectureFlowTests):
         cat = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
         path = [0, 0, 0, 0, 0, 0]
         view = menu.build_view(cat, path)
-        self.assertEqual(len(view["entries"]), 2)                # lecture 1 (old) and lecture 6 (3 kinds), one button each
-        g = menu.resolve_group(cat, view["entries"][1][1])[1]
+        self.assertEqual(len(view["entries"]), 3)                # lecture 1 (old), lecture 1 (no type), lecture 6 (3 kinds), one button each
+        g = menu.resolve_group(cat, view["entries"][2][1])[1]
         self.assertEqual([menu.kind_of(l) for l in g], ["full", "summary", "original"])
-        ch = menu.choice_entries(g, view["entries"][1][1])
+        ch = menu.choice_entries(g, view["entries"][2][1])
         self.assertEqual([l for l, _ in ch], ["المحاضرة", "الملخص", "الأصل", "📦 الكل"])
         for _, p in ch:
             self.assertLessEqual(len(menu.encode(p).encode()), 64)
@@ -577,9 +577,9 @@ class SectionTests(unittest.TestCase):
         v = menu.build_view(c, sub)
         labels = [l for l, _ in v["entries"]]
         self.assertTrue(labels[0].startswith("المحاضرة 1"))             # the lecture button is still first, unchanged
-        self.assertEqual(labels[1:], ["📝 نماذج الامتحانات", "📎 مواد مهمة أخرى"])
-        self.assertEqual(len(menu.groups_of(c, "calc1")), 1)             # sections never mix into the lecture list
-        sv = menu.section_view(c, v["entries"][1][1])
+        self.assertEqual(labels[1:], ["المحاضرة 1 - تعريف النهاية وإيجادها", "📝 نماذج الامتحانات", "📎 مواد مهمة أخرى"])
+        self.assertEqual(len(menu.groups_of(c, "calc1")), 2)             # sections never mix into the lecture list
+        sv = menu.section_view(c, v["entries"][2][1])
         self.assertEqual(len(sv["entries"]), 2)
         self.assertEqual(sv["back"], sub)
         for _, p in sv["entries"]:
@@ -587,7 +587,7 @@ class SectionTests(unittest.TestCase):
 
     def test_subject_with_only_sections_is_clickable_and_empty_ones_stay_soon(self):
         c = self.cat()
-        c["lectures"]["calc1"] = [l for l in c["lectures"]["calc1"] if l.get("kind")]
+        c["lectures"]["calc1"] = [l for l in c["lectures"]["calc1"] if l.get("kind") in menu.SECTIONS]
         v = menu.build_view(c, [0, 0, 0, 0, 0])
         self.assertIsNotNone(v["entries"][0][1])
         v2 = menu.build_view(c, [0, 0, 0, 0, 0, 0])
@@ -758,6 +758,16 @@ class ExerciseSectionTests(unittest.TestCase):
         lecs = menu.lectures_of(self.cat, "linalg_2025")
         self.assertTrue(all(l.get("kind") != "exercise" for l in lecs))
         self.assertEqual(len(lecs), 20)
+
+    def test_calc1_limits_lecture(self):
+        import menu
+        cat = menu.load("catalog.json")
+        lec = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_L01.pdf"][0]
+        summ = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_S01.pdf"][0]
+        self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 - تعريف النهاية وإيجادها")
+        self.assertEqual(menu.lecture_label(summ), "ملخص المحاضرة 1 - تعريف النهاية وإيجادها")
+        groups = menu.groups_of(cat, "calc1")
+        self.assertEqual(len(groups), 2)   # doctor's online lecture 1 stays its own group
 
     def test_exercise_label(self):
         lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "عبد الله مبارك"}
