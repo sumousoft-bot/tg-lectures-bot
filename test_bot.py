@@ -108,7 +108,7 @@ class MenuTests(unittest.TestCase):
     def test_lectures_sorted_number_then_type(self):
         v = menu.build_view(sample(), FIRST_SEM + [0])
         self.assertEqual([l for l, _ in v["entries"]],
-                         ["المحاضرة 1 (أونلاين) - النهايات - د. س", "المحاضرة 1 (حضوري) - النهايات - د. س", "المحاضرة 10 (أونلاين) - التكامل - د. س"])
+                         ["المحاضرة 1 - النهايات", "المحاضرة 1 - النهايات", "المحاضرة 10 - التكامل"])
         self.assertEqual(v["back"], FIRST_SEM)
 
     def test_shared_subject_one_set_of_files(self):
@@ -784,47 +784,49 @@ class ExerciseSectionTests(unittest.TestCase):
         self.assertEqual(menu.kind_name(lec), "تمارين")
 
 
-class NumberedListTests(unittest.TestCase):
+class ShortButtonTests(unittest.TestCase):
     def setUp(self):
         import menu
         self.menu = menu
         self.cat = menu.load(HERE / "catalog.json")
 
-    def test_lectures_view_numbered_text_and_short_buttons(self):
+    def test_lecture_buttons_short_no_type_no_doctor(self):
         import bot
         view = self.menu.build_view(self.cat, [0, 0, 0, 0, 0, 0])   # calc1
-        text = bot.view_text(self.cat, view)
-        self.assertIn("1. المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير", text)
         kb = bot.keyboard(view)
-        first = kb.inline_keyboard[0]
-        self.assertEqual([b.text for b in first], ["1"])
-        self.assertNotIn("المحاضرة 1 (أونلاين)", [b.text for r in kb.inline_keyboard for b in r])
+        texts = [b.text for r in kb.inline_keyboard for b in r]
+        self.assertIn("المحاضرة 1 - تعريف النهاية وإيجادها", texts)
+        self.assertNotIn("المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير", texts)
+        self.assertFalse(any("(أونلاين)" in t for t in texts))
+        self.assertFalse(any("د. اسكندر أمير" in t for t in texts if "المحاضرة" in t))
 
-    def test_section_view_numbered(self):
+    def test_lectures_text_has_no_numbered_list(self):
+        import bot
+        view = self.menu.build_view(self.cat, [0, 0, 0, 0, 0, 0])
+        text = bot.view_text(self.cat, view)
+        self.assertNotIn("1. المحاضرة", text)
+
+    def test_section_view_plain_buttons_full_label(self):
         import bot
         secs = dict((n, p) for n, p in self.menu.section_entries(self.cat, "calc_2025", [0, 1, 0, 0, 0, 5]))
         view = self.menu.section_view(self.cat, secs[self.menu.SECTIONS["exercise"]])
         text = bot.view_text(self.cat, view)
-        self.assertIn("2. تمارين 2 - دفعة 2 أمنار 1 - الفترات والمتباينات", text)
-        self.assertIn("64. ", text)
+        self.assertNotIn("64. ", text)
         kb = bot.keyboard(view)
         nums = [b.text for r in kb.inline_keyboard for b in r if b.text.isdigit()]
-        self.assertEqual(len(nums), 64)
-        self.assertEqual(nums[0], "1")
-        self.assertEqual(nums[-1], "64")
+        self.assertEqual(nums, [])
+        labels = [b.text for r in kb.inline_keyboard for b in r]
+        self.assertTrue(any(l.startswith("تمارين 2 - دفعة 2 أمنار 1") for l in labels))
 
     def test_plain_menus_unchanged(self):
         import bot
         view = self.menu.build_view(self.cat, [])
         kb = bot.keyboard(view)
         self.assertEqual(kb.inline_keyboard[0][0].text, "كلية العلوم التطبيقية")
-        text = bot.view_text(self.cat, view)
-        self.assertNotIn("1. ", text)
 
-    def test_number_buttons_keep_callbacks(self):
+    def test_button_callbacks_match_entries(self):
         import bot
-        secs = dict((n, p) for n, p in self.menu.section_entries(self.cat, "calc_2025", [0, 1, 0, 0, 0, 5]))
-        view = self.menu.section_view(self.cat, secs[self.menu.SECTIONS["exercise"]])
+        view = self.menu.build_view(self.cat, [0, 0, 0, 0, 0, 0])
         kb = bot.keyboard(view)
         first = kb.inline_keyboard[0][0]
         self.assertEqual(first.callback_data, self.menu.encode(view["entries"][0][1]))

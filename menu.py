@@ -78,6 +78,20 @@ def kind_name(lec):
     return KINDS[kind_of(lec)] + " " + lecture_number_type(lec)
 
 
+SHORT_KINDS = {"full": "المحاضرة", "summary": "الملخص", "original": "الأصل"}
+
+
+def button_label(lec):
+    """Short button text in lecture menus: 'المحاضرة 2 - الرسالة' — number + title only,
+    no type word, no doctor. Section items keep the full lecture_label."""
+    if kind_of(lec) in SECTIONS:
+        return lecture_label(lec)
+    parts = [f"{SHORT_KINDS[kind_of(lec)]} {lec['no']}"]
+    if lec.get("title"):
+        parts.append(lec["title"])
+    return " - ".join(parts)
+
+
 def lecture_label(lec):
     """Button text: kind name + number, type, title, doctor."""
     parts = [kind_name(lec), lec.get("title", "")]
@@ -202,7 +216,6 @@ def resolve_lecture(cat, indices):
     return (g[0], g[1][0]) if g else None
 
 
-SHORT_KINDS = {"full": "المحاضرة", "summary": "الملخص", "original": "الأصل"}
 
 
 def choice_entries(group, path):
@@ -288,7 +301,7 @@ def build_view(cat, indices):
     if si < 0 or si >= len(sids):
         return empty
     groups = groups_of(cat, sids[si])
-    entries = [(lecture_label(g[0]), indices + [i]) for i, g in enumerate(groups)]
+    entries = [(button_label(g[0]), indices + [i]) for i, g in enumerate(groups)]
     entries += section_entries(cat, sids[si], indices)
     if not entries:
         return empty

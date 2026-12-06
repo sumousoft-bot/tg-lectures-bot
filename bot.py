@@ -159,33 +159,11 @@ def is_owner(update):
     return bool(uid) and update.effective_user is not None and update.effective_user.id == uid
 
 
-def _numbered(view):
-    """Long-name entries shown as a numbered list in the text with short number buttons."""
-    if view["kind"] == "section":
-        return view["entries"]
-    if view["kind"] == "lectures":
-        return [(l, p) for l, p in view["entries"]
-                if p is not None and p[menu.LECTURES_DEPTH] >= 0]
-    return []
-
-
 def keyboard(view, resume=None):
     rows = []
     if resume:
         rows.append([InlineKeyboardButton("↩️ متابعة: " + resume, callback_data="l")])
-    numbered = _numbered(view)
-    nset = {tuple(p) for _, p in numbered}
-    row = []
-    for i, (label, path) in enumerate(numbered):
-        row.append(InlineKeyboardButton(str(i + 1), callback_data=menu.encode(path)))
-        if len(row) == 5:
-            rows.append(row)
-            row = []
-    if row:
-        rows.append(row)
     for label, path in view["entries"]:
-        if path is not None and tuple(path) in nset:
-            continue
         data = menu.SOON_DATA if path is None else menu.encode(path)
         rows.append([InlineKeyboardButton(label, callback_data=data)])
     if not view["path"]:
@@ -205,13 +183,9 @@ def view_text(cat, view):
     if view["kind"] == "empty":
         return head + "لا يوجد محتوى هنا بعد. جرب لاحقا."
     if view["kind"] == "lectures":
-        text = head + "اختر المحاضرة ويصلك ملفها PDF:"
-        lines = "\n".join(f"{i}. {label}" for i, (label, _) in enumerate(_numbered(view), 1))
-        return text + ("\n\n" + lines if lines else "")
+        return head + "اختر المحاضرة ويصلك ملفها PDF:"
     if view["kind"] == "section":
-        text = head + view["title"] + "\n\nاختر الملف:"
-        lines = "\n".join(f"{i}. {label}" for i, (label, _) in enumerate(_numbered(view), 1))
-        return text + ("\n\n" + lines if lines else "")
+        return head + view["title"] + "\n\nاختر الملف:"
     if view["kind"] == "subjects":
         return head + "اختر المادة:"
     return head + TITLES.get(len(view["path"]), "اختر:")
