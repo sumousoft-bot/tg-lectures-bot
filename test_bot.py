@@ -746,7 +746,7 @@ class ExerciseSectionTests(unittest.TestCase):
         ex_path = [p for n, p in sections if n == menu.SECTIONS["exercise"]][0]
         view = menu.section_view(cat, ex_path)
         self.assertEqual(view["kind"], "section")
-        self.assertEqual(len(view["entries"]), 16)
+        self.assertEqual(len(view["entries"]), 29)
 
     def test_exercises_not_in_lectures(self):
         lecs = menu.lectures_of(self.cat, "linalg_2025")
