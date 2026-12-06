@@ -59,6 +59,12 @@ class NamingTests(unittest.TestCase):
     def test_bad_chars_removed(self):
         self.assertNotIn("/", menu.lecture_filename({**self.LEC, "title": "أ/ب"}))
 
+    def test_audio_filename_keeps_ogg(self):
+        lec = {"no": 1, "kind": "audio", "title": "أنواع الرسائل", "doctor": "د. ماجد الجعفري",
+               "by": "الطالب عبدالله مبارك", "file": "arabic26_A01.ogg"}
+        self.assertEqual(menu.lecture_filename(lec),
+                         "🎧 تسجيل صوتي 1 - أنواع الرسائل - د. ماجد الجعفري - إعداد الطالب عبدالله مبارك.ogg")
+
     def test_caption_has_details(self):
         cap = menu.lecture_caption("تفاضل وتكامل", self.LEC)
         for part in ("تفاضل وتكامل", "1 (أونلاين)", "النهايات", "د. اسكندر أمير", "الطالب عبدالله مبارك"):

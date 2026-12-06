@@ -95,7 +95,11 @@ def lecture_filename(lec):
     if lec.get("by") and kind_of(lec) != "original":
         parts.append("إعداد " + lec["by"])
     name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
-    return name + ".pdf"
+    ext = "pdf"
+    f = lec.get("file", "")
+    if "." in f:
+        ext = f.rsplit(".", 1)[-1]
+    return name + "." + ext
 
 
 def lecture_caption(subject_name, lec):
