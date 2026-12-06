@@ -309,7 +309,7 @@ async def on_doc(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await sup.on_message(update, context, admin_ctx(context))
 
 
-async def send_lecture(message, subject, lec, sid):
+async def send_lecture(message, subject, lec, sid, file_name=None):
     """Send one file. Returns False if it is missing."""
     stats.download(f"{sid}:{lec['no']}:{lec.get('type', '')}" + (":" + lec["kind"] if lec.get("kind") else ""))
     if menu.kind_of(lec) == "audio":
@@ -321,7 +321,7 @@ async def send_lecture(message, subject, lec, sid):
         if not f or not f.is_file():
             return False
         with f.open("rb") as fh:
-            await message.reply_audio(audio=fh, filename=menu.lecture_filename(lec),
+            await message.reply_audio(audio=fh, filename=menu.lecture_filename(lec, file_name),
                                       caption=caption, title=lec.get("title", ""))
         return True
     if lec.get("tg_file_id"):
@@ -381,7 +381,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
         i = path[-1]
         if 0 <= i < len(sec[2]):
             sid = menu._subject_ids(cat, path)[path[5]]
-            if not await send_lecture(query.message, sec[0], sec[2][i], sid):
+            if not await send_lecture(query.message, sec[0], sec[2][i], sid, menu.subject_file_name(cat, sid)):
                 await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
         return
     if len(path) in (menu.LECTURES_DEPTH + 1, menu.LECTURES_DEPTH + 2):
@@ -410,7 +410,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
         sid = menu._subject_ids(cat, path)[path[5]]
         for lec_ in todo:
-            if not await send_lecture(query.message, subject, lec_, sid):
+            if not await send_lecture(query.message, subject, lec_, sid, menu.subject_file_name(cat, sid)):
                 await query.edit_message_text("الملف غير موجود. حدث القائمة بـ /start")
                 return
         return

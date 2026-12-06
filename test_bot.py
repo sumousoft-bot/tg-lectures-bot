@@ -59,6 +59,23 @@ class NamingTests(unittest.TestCase):
     def test_bad_chars_removed(self):
         self.assertNotIn("/", menu.lecture_filename({**self.LEC, "title": "أ/ب"}))
 
+    def test_new_filename_shape_with_date(self):
+        lec = {"no": 2, "type": "online", "title": "الرسالة وأنواعها وشروط الرسالة الإدارية",
+               "doctor": "د. ماجد الجعفري", "by": "الطالب عبدالله مبارك", "date": "05-12-2026"}
+        self.assertEqual(menu.lecture_filename(lec, "اللغة العربية"),
+                         "اللغة العربية - م2 (أونلاين) - الرسالة وأنواعها وشروط الرسالة الإدارية - د. ماجد الجعفري - 05-12-2026 - إعداد الطالب عبدالله مبارك.pdf")
+
+    def test_new_filename_shape_summary(self):
+        lec = {"no": 1, "type": "online", "kind": "summary", "title": "تعريف النهاية وإيجادها",
+               "doctor": "د. إسكندر", "by": "الطالب عبدالله مبارك", "date": "05-12-2026"}
+        self.assertEqual(menu.lecture_filename(lec, "التفاضل والتكامل"),
+                         "التفاضل والتكامل - م1 (أونلاين) - ملخص تعريف النهاية وإيجادها - د. إسكندر - 05-12-2026 - إعداد الطالب عبدالله مبارك.pdf")
+
+    def test_no_date_keeps_legacy_shape(self):
+        lec = {"no": 2, "type": "online", "title": "الرسالة", "by": "الطالب عبدالله مبارك"}
+        self.assertEqual(menu.lecture_filename(lec, "اللغة العربية"),
+                         "المحاضرة 2 (أونلاين) - الرسالة - إعداد الطالب عبدالله مبارك.pdf")
+
     def test_audio_filename_keeps_ogg(self):
         lec = {"no": 1, "kind": "audio", "title": "أنواع الرسائل", "doctor": "د. ماجد الجعفري",
                "by": "الطالب عبدالله مبارك", "file": "arabic26_A01.ogg"}
@@ -771,7 +788,7 @@ class ExerciseSectionTests(unittest.TestCase):
         lec = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_L01.pdf"][0]
         summ = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_S01.pdf"][0]
         self.assertEqual(lec["by"], "الطالب عبدالله مبارك")
-        self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير")
+        self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. إسكندر")
         self.assertEqual(menu.lecture_label(summ), "ملخص المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير")
         self.assertEqual(len(menu.groups_of(cat, "calc1")), 1)
 
@@ -796,7 +813,7 @@ class ShortButtonTests(unittest.TestCase):
         kb = bot.keyboard(view)
         texts = [b.text for r in kb.inline_keyboard for b in r]
         self.assertIn("المحاضرة 1 - تعريف النهاية وإيجادها", texts)
-        self.assertNotIn("المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير", texts)
+        self.assertNotIn("المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. إسكندر", texts)
         self.assertFalse(any("(أونلاين)" in t for t in texts))
         self.assertFalse(any("د. اسكندر أمير" in t for t in texts if "المحاضرة" in t))
 

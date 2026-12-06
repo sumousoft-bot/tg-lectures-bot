@@ -91,10 +91,13 @@ def main(argv=None):
         pdf = Path(a.pdf)
         if not pdf.is_file() or pdf.suffix.lower() != ".pdf":
             sys.exit(f"الملف غير موجود أو ليس PDF: {a.pdf}")
-        lec = {"no": a.no, "type": a.type, "title": a.title, "doctor": a.doctor, "by": a.by}
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        lec = {"no": a.no, "type": a.type, "title": a.title, "doctor": a.doctor, "by": a.by,
+               "date": datetime.now(ZoneInfo("Asia/Aden")).strftime("%d-%m-%Y")}
         dest_dir = BASE / "content" / "lectures" / sid
         dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / menu.lecture_filename(lec)
+        dest = dest_dir / menu.lecture_filename(lec, menu.subject_file_name(cat, sid))
         shutil.copyfile(pdf, dest)
         lec["file"] = str(dest.relative_to(BASE))
         existing = cat["lectures"].setdefault(sid, [])

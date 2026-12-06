@@ -100,19 +100,41 @@ def lecture_label(lec):
     return " - ".join(p for p in parts if p)
 
 
-def lecture_filename(lec):
-    """File name the student receives:
+def subject_file_name(cat, sid):
+    """The subject's name as used in delivered file names, e.g. 'اللغة العربية'."""
+    return cat["subjects"].get(sid, {}).get("file_name")
+
+
+def lecture_filename(lec, subj_file=None):
+    """File name the student receives.
+    New shape (entries with a date and a subject file_name):
+    "اللغة العربية - م2 (أونلاين) - ملخص الرسالة وأنواعها وشروط الرسالة الإدارية - د. ماجد الجعفري - 05-12-2026 - إعداد الطالب عبدالله مبارك.pdf"
+    Legacy shape otherwise:
     "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد الطالب عبدالله مبارك.pdf" """
-    parts = [kind_name(lec), lec.get("title", "")]
-    if _doc(lec):
-        parts.append(_doc(lec))
-    if lec.get("by") and kind_of(lec) != "original":
-        parts.append("إعداد " + lec["by"])
-    name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
     ext = "pdf"
     f = lec.get("file", "")
     if "." in f:
         ext = f.rsplit(".", 1)[-1]
+    k = kind_of(lec)
+    if lec.get("date") and subj_file:
+        parts = [subj_file, f"م{lec['no']}" + ("" if k in SECTIONS else f" ({type_ar(lec)})")]
+        title = lec.get("title", "")
+        if k == "summary":
+            title = "ملخص " + title
+        parts.append(title)
+        if _doc(lec):
+            parts.append(_doc(lec))
+        parts.append(lec["date"])
+        if lec.get("by"):
+            parts.append("إعداد " + lec["by"])
+        name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
+        return name + "." + ext
+    parts = [kind_name(lec), lec.get("title", "")]
+    if _doc(lec):
+        parts.append(_doc(lec))
+    if lec.get("by") and k != "original":
+        parts.append("إعداد " + lec["by"])
+    name = _BAD_CHARS.sub(" ", " - ".join(p for p in parts if p)).strip()
     return name + "." + ext
 
 
