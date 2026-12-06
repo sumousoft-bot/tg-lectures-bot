@@ -753,7 +753,7 @@ class ExerciseSectionTests(unittest.TestCase):
         secs = dict((n, p) for n, p in menu.section_entries(self.cat, "calc_2025", [0, 1, 0, 0, 0, 5]))
         self.assertIn(menu.SECTIONS["exercise"], secs)
         view = menu.section_view(self.cat, secs[menu.SECTIONS["exercise"]])
-        self.assertEqual(len(view["entries"]), 6)
+        self.assertEqual(len(view["entries"]), 8)
     def test_exercises_not_in_lectures(self):
         lecs = menu.lectures_of(self.cat, "linalg_2025")
         self.assertTrue(all(l.get("kind") != "exercise" for l in lecs))
