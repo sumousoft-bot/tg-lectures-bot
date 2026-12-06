@@ -789,7 +789,7 @@ class ExerciseSectionTests(unittest.TestCase):
         summ = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_S01.pdf"][0]
         self.assertEqual(lec["by"], "الطالب عبدالله مبارك")
         self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. إسكندر")
-        self.assertEqual(menu.lecture_label(summ), "ملخص المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير")
+        self.assertEqual(menu.lecture_label(summ), "ملخص المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. إسكندر")
         self.assertEqual(len(menu.groups_of(cat, "calc1")), 1)
 
     def test_exercise_label(self):
