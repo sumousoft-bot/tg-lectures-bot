@@ -44,11 +44,11 @@ FIRST_SEM = [0, 0, 0, 0, 0]
 
 
 class NamingTests(unittest.TestCase):
-    LEC = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "عبد الله مبارك"}
+    LEC = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "الطالب عبدالله مبارك"}
 
     def test_filename(self):
         self.assertEqual(menu.lecture_filename(self.LEC),
-                         "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf")
+                         "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد الطالب عبدالله مبارك.pdf")
 
     def test_label(self):
         self.assertEqual(menu.lecture_label(self.LEC), "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير")
@@ -61,7 +61,7 @@ class NamingTests(unittest.TestCase):
 
     def test_caption_has_details(self):
         cap = menu.lecture_caption("تفاضل وتكامل", self.LEC)
-        for part in ("تفاضل وتكامل", "1 (أونلاين)", "النهايات", "د. اسكندر أمير", "عبد الله مبارك"):
+        for part in ("تفاضل وتكامل", "1 (أونلاين)", "النهايات", "د. اسكندر أمير", "الطالب عبدالله مبارك"):
             self.assertIn(part, cap)
 
 
@@ -157,7 +157,7 @@ class RealCatalogTests(unittest.TestCase):
 
     def test_welcome_general_and_linked(self):
         w = bot.welcome_html()
-        self.assertIn('<a href="https://t.me/a3bm_11">عبد الله مبارك</a>', w)
+        self.assertIn('<a href="https://t.me/a3bm_11">الطالب عبدالله مبارك</a>', w)
         self.assertIn("إعداد <a", w)
         for bad in ("كلية العلوم التطبيقية", "الأمن السيبراني", "للتواصل", "إعداد:", "إعداد،"):
             self.assertNotIn(bad, w)
@@ -340,8 +340,8 @@ class LectureFlowTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertEqual((items[0]["status"], items[0]["by"], items[0]["tg_file_id"]), ("live", "المشرف", "FID"))
         merged = ls.merge(self.cat, ls.load(self.d / "lectures_extra.json"))
-        self.assertEqual(len(merged["lectures"]["calc1"]), 2)
-        self.assertEqual(len(self.cat["lectures"]["calc1"]), 1)   # base untouched
+        self.assertEqual(len(merged["lectures"]["calc1"]), 3)
+        self.assertEqual(len(self.cat["lectures"]["calc1"]), 2)   # base untouched
         view = menu.build_view(merged, [0, 0, 0, 0, 0, 0])
         self.assertEqual(len(view["entries"]), 2)
 
@@ -351,7 +351,7 @@ class LectureFlowTests(unittest.TestCase):
         self.run_flow(7, self.steps_add())
         d = ls.load(self.d / "lectures_extra.json")
         self.assertEqual(d["items"][0]["status"], "pending")
-        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)   # not visible yet
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 2)   # not visible yet
         self.assertTrue(any(isinstance(s, tuple) for s in self.sent))          # owner notified
         lid = d["items"][0]["id"]
         self.run_flow(1, [("cb", f"s:k:{lid}")])
@@ -371,7 +371,7 @@ class LectureFlowTests(unittest.TestCase):
         self.run_flow(7, [("cb", f"s:u:{lid}")])                 # pause
         d = ls.load(self.d / "lectures_extra.json")
         self.assertEqual(d["items"][0]["status"], "paused")
-        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 1)
+        self.assertEqual(len(ls.merge(self.cat, d)["lectures"]["calc1"]), 2)
         self.run_flow(7, [("cb", f"s:n:{lid}"), ("text", "5")])
         self.run_flow(7, [("cb", f"s:R:{lid}")])
         self.assertEqual(ls.load(self.d / "lectures_extra.json")["items"], [])
@@ -552,11 +552,11 @@ class KindTests(LectureFlowTests):
         self.assertEqual([l for l, _ in ch], ["المحاضرة", "الملخص", "الأصل", "📦 الكل"])
         for _, p in ch:
             self.assertLessEqual(len(menu.encode(p).encode()), 64)
-        self.assertEqual(len(menu.resolve_group(cat, view["entries"][0][1])[1]), 1)   # single kind: sent directly
+        self.assertEqual(len(menu.resolve_group(cat, view["entries"][0][1])[1]), 2)   # lecture 1: full + summary
 
     def test_old_lectures_unchanged(self):
         import menu
-        lec = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "عبد الله مبارك"}
+        lec = {"no": 1, "type": "online", "title": "النهايات", "doctor": "د. اسكندر أمير", "by": "الطالب عبدالله مبارك"}
         self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير")
         self.assertIn("🔢 المحاضرة: 1 (أونلاين)", menu.lecture_caption("م", lec))
         self.assertIn("🔢 ملخص المحاضرة", menu.lecture_caption("م", {**lec, "kind": "summary"}))
@@ -587,7 +587,7 @@ class SectionTests(unittest.TestCase):
 
     def test_subject_with_only_sections_is_clickable_and_empty_ones_stay_soon(self):
         c = self.cat()
-        c["lectures"]["calc1"] = [l for l in c["lectures"]["calc1"] if l.get("kind")]
+        c["lectures"]["calc1"] = [l for l in c["lectures"]["calc1"] if l.get("kind") in menu.SECTIONS]
         v = menu.build_view(c, [0, 0, 0, 0, 0])
         self.assertIsNotNone(v["entries"][0][1])
         v2 = menu.build_view(c, [0, 0, 0, 0, 0, 0])
@@ -759,8 +759,18 @@ class ExerciseSectionTests(unittest.TestCase):
         self.assertTrue(all(l.get("kind") != "exercise" for l in lecs))
         self.assertEqual(len(lecs), 20)
 
+    def test_calc1_limits_lecture(self):
+        import menu
+        cat = menu.load("catalog.json")
+        lec = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_L01.pdf"][0]
+        summ = [l for l in cat["lectures"]["calc1"] if l.get("file") == "calc26_S01.pdf"][0]
+        self.assertEqual(lec["by"], "الطالب عبدالله مبارك")
+        self.assertEqual(menu.lecture_label(lec), "المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير")
+        self.assertEqual(menu.lecture_label(summ), "ملخص المحاضرة 1 (أونلاين) - تعريف النهاية وإيجادها - د. اسكندر أمير")
+        self.assertEqual(len(menu.groups_of(cat, "calc1")), 1)
+
     def test_exercise_label(self):
-        lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "عبد الله مبارك"}
+        lec = {"no": 2, "kind": "exercise", "title": "مجموعة 1 - أنواع المصفوفات", "file": "la25_E2g1.pdf", "by": "الطالب عبدالله مبارك"}
         self.assertEqual(menu.kind_name(lec), "تمارين 2")
 
 

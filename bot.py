@@ -202,7 +202,7 @@ def resume_label(cat, path):
 
 def welcome_html():
     """Welcome text as HTML. The owner's name is a link to his Telegram account."""
-    name = html.escape(CONFIG.get("owner_name", "عبد الله مبارك"))
+    name = html.escape(CONFIG.get("owner_name", "الطالب عبدالله مبارك"))
     url = owner_url()
     link = f'<a href="{html.escape(url, quote=True)}">{name}</a>' if url else name
     return html.escape(CONFIG["welcome"]).replace("{owner}", link)

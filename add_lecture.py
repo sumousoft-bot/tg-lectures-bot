@@ -7,7 +7,7 @@ Add a lecture (creates the specialization/level/semester/subject if missing):
         --no 2 --type online --title "الاشتقاق" --doctor "د. اسكندر أمير" \\
         --pdf "/path/lecture2.pdf"
 
---type is online (أونلاين) or inperson (حضوري). --by defaults to "عبد الله مبارك".
+--type is online (أونلاين) or inperson (حضوري). --by defaults to "الطالب عبدالله مبارك".
 
 Add a specialization or share a subject with another one (no files copied twice):
     python add_lecture.py --college "كلية العلوم التطبيقية" --year "2026-2027" \\
@@ -65,7 +65,7 @@ def main(argv=None):
     ap.add_argument("--type", choices=sorted(menu.TYPES), default="online")
     ap.add_argument("--title", default="")
     ap.add_argument("--doctor", default="")
-    ap.add_argument("--by", default="عبد الله مبارك")
+    ap.add_argument("--by", default="الطالب عبدالله مبارك")
     ap.add_argument("--pdf")
     a = ap.parse_args(argv)
 

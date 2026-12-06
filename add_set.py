@@ -63,7 +63,7 @@ def main(argv=None):
     ap.add_argument("--spec", required=True)
     ap.add_argument("--level", required=True)
     ap.add_argument("--semester", required=True)
-    ap.add_argument("--by", default="عبد الله مبارك")
+    ap.add_argument("--by", default="الطالب عبدالله مبارك")
     a = ap.parse_args(argv)
 
     lec, summ, extras = parse(a.folder)

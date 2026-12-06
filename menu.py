@@ -84,7 +84,7 @@ def lecture_label(lec):
 
 def lecture_filename(lec):
     """File name the student receives:
-    "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد عبد الله مبارك.pdf" """
+    "المحاضرة 1 (أونلاين) - النهايات - د. اسكندر أمير - إعداد الطالب عبدالله مبارك.pdf" """
     parts = [kind_name(lec), lec.get("title", "")]
     if _doc(lec):
         parts.append(_doc(lec))
